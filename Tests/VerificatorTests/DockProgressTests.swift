@@ -97,7 +97,13 @@ struct DockProgressTests {
         model.finishDockProgress(cancelled: false)
         #expect(dock.lastState == DockTileState(showsBar: true, percent: 100))
 
-        try await Task.sleep(for: .milliseconds(120))
+        // Poll instead of a fixed sleep: under parallel test load the main actor can be busy
+        // for longer than the hold, so the clear may land well after the nominal 40 ms.
+        let cleared = DockTileState(showsBar: false, percent: nil)
+        let deadline = ContinuousClock.now + .seconds(10)
+        while dock.lastState != cleared, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
         #expect(dock.lastState == DockTileState(showsBar: false, percent: nil))
         #expect(tile.contentView == nil)
 
