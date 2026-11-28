@@ -797,11 +797,16 @@ public enum ForensicScanner {
         case valid
         case timedOut(String)
         case failed(String)
+        /// Ad-hoc Mach-O signed without a resource seal inside a bundle wrapper (Homebrew `Python.app` style).
+        case adhocUnsealedBundle(String)
     }
+
+    internal static let adhocUnsealedBundleMarker = "code has no resources but signature indicates they must be present"
 
     internal static func verifyCodeSignature(
         at path: String,
         isUnsigned: Bool,
+        isAdhoc: Bool = false,
         timeoutSeconds: TimeInterval,
         cancellation: ScanCancellationToken? = nil
     ) -> (outcome: CodeSignatureVerificationOutcome, isUnsigned: Bool, rawOutput: String, gatekeeperStatus: String) {
@@ -812,7 +817,12 @@ public enum ForensicScanner {
             cancellation: cancellation
         )
         let resolvedUnsigned = isUnsigned || verifyResult.output.contains("code object is not signed at all")
-        let outcome = evaluateVerifyResult(verifyResult, isUnsigned: resolvedUnsigned, cancellation: cancellation)
+        let outcome = evaluateVerifyResult(
+            verifyResult,
+            isUnsigned: resolvedUnsigned,
+            isAdhoc: isAdhoc,
+            cancellation: cancellation
+        )
         let gatekeeperStatus: String
         switch outcome {
         case .skippedUnsigned:
@@ -823,6 +833,8 @@ public enum ForensicScanner {
             gatekeeperStatus = "codesign --verify: OK (Valid on disk)"
         case .timedOut(let detail):
             gatekeeperStatus = "codesign --verify timed out: \(detail)"
+        case .adhocUnsealedBundle(let detail):
+            gatekeeperStatus = detail.components(separatedBy: .newlines).filter { !$0.isEmpty }.joined(separator: " | ")
         case .failed(let detail):
             gatekeeperStatus = detail.isEmpty
                 ? "exit \(verifyResult.exitCode)"
@@ -834,6 +846,7 @@ public enum ForensicScanner {
     internal static func evaluateVerifyResult(
         _ result: (output: String, exitCode: Int32),
         isUnsigned: Bool,
+        isAdhoc: Bool = false,
         cancellation: ScanCancellationToken? = nil
     ) -> CodeSignatureVerificationOutcome {
         if cancellation?.isCancelled == true || result.exitCode == cancelledToolExitCode {
@@ -848,6 +861,9 @@ public enum ForensicScanner {
         }
         if result.exitCode == 0 {
             return .valid
+        }
+        if isAdhoc && result.output.contains(adhocUnsealedBundleMarker) {
+            return .adhocUnsealedBundle(result.output.trimmingCharacters(in: .whitespacesAndNewlines))
         }
         return .failed(result.output.trimmingCharacters(in: .whitespacesAndNewlines))
     }
@@ -869,6 +885,13 @@ public enum ForensicScanner {
                 severity: .critical,
                 titleKey: .findingVerifyFailedTitle,
                 descKey: .findingVerifyFailedDesc,
+                detailSuffix: detail
+            ))
+        case .adhocUnsealedBundle(let detail):
+            findings.append(ForensicFinding(
+                severity: .warning,
+                titleKey: .findingAdhocUnsealedBundleTitle,
+                descKey: .findingAdhocUnsealedBundleDesc,
                 detailSuffix: detail
             ))
         case .skippedUnsigned, .cancelled, .valid, .failed:
@@ -1050,6 +1073,7 @@ public enum ForensicScanner {
         let verification = verifyCodeSignature(
             at: bundlePath,
             isUnsigned: mainSig.isUnsigned,
+            isAdhoc: mainSig.isAdhoc,
             timeoutSeconds: bundleVerifyTimeoutSeconds,
             cancellation: cancellation
         )
@@ -1833,6 +1857,7 @@ public enum ForensicScanner {
         let verification = verifyCodeSignature(
             at: path,
             isUnsigned: sig.isUnsigned,
+            isAdhoc: sig.isAdhoc,
             timeoutSeconds: executableVerifyTimeoutSeconds,
             cancellation: cancellation
         )

@@ -142,6 +142,7 @@ public enum LKey: String, CaseIterable, Sendable, Codable {
     case findingSignatureHijackTitle, findingSignatureHijackDesc
     case findingVerifyFailedTitle, findingVerifyFailedDesc
     case findingVerifyTimedOutTitle, findingVerifyTimedOutDesc
+    case findingAdhocUnsealedBundleTitle, findingAdhocUnsealedBundleDesc
     case findingInjectedDylibTitle, findingInjectedDylibDesc
     case findingObjcSwizzlingTitle, findingObjcSwizzlingDesc
     case findingMachPatchingTitle, findingMachPatchingDesc

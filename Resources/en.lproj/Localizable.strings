@@ -68,6 +68,8 @@
 "findingVerifyFailedDesc" = "The main executable binary was modified after signing: ";
 "findingVerifyTimedOutTitle" = "Signature Verification Timed Out (Incomplete Check)";
 "findingVerifyTimedOutDesc" = "System code-signature verification did not finish before the time limit, so tampering was not confirmed: ";
+"findingAdhocUnsealedBundleTitle" = "Ad-hoc Signature Has No Resource Seal (Bundle Wrapper)";
+"findingAdhocUnsealedBundleDesc" = "The binary was ad-hoc signed without sealing the bundle resources (normal for local builds such as Homebrew); this is not treated as evidence of tampering: ";
 "findingInjectedDylibTitle" = "Injected Patch / Crack Library Detected";
 "findingInjectedDylibDesc" = "An external .dylib lacking the original vendor signature and containing runtime hooking/memory patching symbols was injected: ";
 "findingObjcSwizzlingTitle" = "Objective-C Method Swizzling Detected in Injected Library";

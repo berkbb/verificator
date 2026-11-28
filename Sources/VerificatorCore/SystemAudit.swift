@@ -925,6 +925,7 @@ public enum SystemAudit {
             let verification = ForensicScanner.verifyCodeSignature(
                 at: path,
                 isUnsigned: sig.isUnsigned,
+                isAdhoc: sig.isAdhoc,
                 timeoutSeconds: ForensicScanner.executableVerifyTimeoutSeconds,
                 cancellation: cancellation
             )
@@ -933,6 +934,9 @@ public enum SystemAudit {
                 verdict = .tampered
             } else {
                 if case .timedOut = verification.outcome, verdict == .clean {
+                    verdict = .warning
+                }
+                if case .adhocUnsealedBundle = verification.outcome, verdict == .clean {
                     verdict = .warning
                 }
                 let analysis = ForensicScanner.analyzeMachOHooks(

@@ -68,6 +68,8 @@
 "findingVerifyFailedDesc" = "Fișierul binar executabil principal a fost modificat după semnare: ";
 "findingVerifyTimedOutTitle" = "Verificarea Semnăturii A Expirat (Control Incomplet)";
 "findingVerifyTimedOutDesc" = "Verificarea de sistem a semnăturii de cod nu s-a finalizat în limita de timp, deci alterarea nu a fost confirmată: ";
+"findingAdhocUnsealedBundleTitle" = "Semnătura Ad-hoc Nu Are Sigiliu de Resurse (Pachet Învelitor)";
+"findingAdhocUnsealedBundleDesc" = "Binarul a fost semnat ad-hoc fără sigilarea resurselor pachetului (normal pentru compilări locale precum Homebrew); nu este considerat dovadă de alterare: ";
 "findingInjectedDylibTitle" = "Bibliotecă de Patch / Crack Injectată Detectată";
 "findingInjectedDylibDesc" = "A fost injectat un fișier .dylib extern fără semnătura producătorului original, care conține simboluri de hooking/modificare a memoriei: ";
 "findingObjcSwizzlingTitle" = "Objective-C Method Swizzling Detectat în Biblioteca Injectată";

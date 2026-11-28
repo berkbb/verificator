@@ -68,6 +68,8 @@
 "findingVerifyFailedDesc" = "Ana çalıştırılabilir ikili dosya imzalandıktan sonra değiştirilmiş: ";
 "findingVerifyTimedOutTitle" = "İmza Doğrulaması Zaman Aşımına Uğradı (Eksik Denetim)";
 "findingVerifyTimedOutDesc" = "Sistem kod imza doğrulaması süre sınırı içinde tamamlanamadı; bu nedenle kurcalama doğrulanmadı: ";
+"findingAdhocUnsealedBundleTitle" = "Ad-hoc İmzada Kaynak Mührü Yok (Paket Sarmalayıcı)";
+"findingAdhocUnsealedBundleDesc" = "İkili dosya, paket kaynakları mühürlenmeden ad-hoc imzalanmış (Homebrew gibi yerel derlemelerde olağandır); kurcalama kanıtı sayılmaz: ";
 "findingInjectedDylibTitle" = "Enjekte Edilmiş Yama / Crack Kütüphanesi Tespit Edildi";
 "findingInjectedDylibDesc" = "Orijinal üretici imzası taşımayan ve belleğe/metotlara müdahale eden harici bir .dylib enjekte edilmiş: ";
 "findingObjcSwizzlingTitle" = "Enjekte Kütüphanede Objective-C Method Swizzling Tespit Edildi";

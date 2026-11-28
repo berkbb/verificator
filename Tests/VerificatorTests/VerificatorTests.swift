@@ -1087,6 +1087,30 @@ struct VerificatorTests {
         #expect(unsignedOutcome == .skippedUnsigned)
         #expect(ForensicScanner.evaluateVerifyResult((output: "", exitCode: 0), isUnsigned: false) == .valid)
 
+        // Homebrew-style ad-hoc Mach-O signed without a resource seal inside a .app wrapper
+        // (e.g. Python.framework/.../Python.app) must not be reported as tampered.
+        let unsealedMessage = "Python.app: code has no resources but signature indicates they must be present"
+        let unsealedAdhocOutcome = ForensicScanner.evaluateVerifyResult(
+            (output: unsealedMessage, exitCode: 1),
+            isUnsigned: false,
+            isAdhoc: true
+        )
+        #expect(unsealedAdhocOutcome == .adhocUnsealedBundle(unsealedMessage))
+        var unsealedFindings: [ForensicFinding] = []
+        ForensicScanner.appendVerificationFindings(unsealedAdhocOutcome, findings: &unsealedFindings)
+        #expect(unsealedFindings.count == 1)
+        #expect(unsealedFindings.first?.severity == .warning)
+        #expect(unsealedFindings.first?.titleKey == .findingAdhocUnsealedBundleTitle)
+        #expect(unsealedFindings.first?.descKey == .findingAdhocUnsealedBundleDesc)
+
+        // The same codesign message on a non-ad-hoc (vendor-signed) target stays a hard failure.
+        let unsealedVendorOutcome = ForensicScanner.evaluateVerifyResult(
+            (output: unsealedMessage, exitCode: 1),
+            isUnsigned: false,
+            isAdhoc: false
+        )
+        #expect(unsealedVendorOutcome == .failed(unsealedMessage))
+
         let token = ScanCancellationToken()
         token.cancel()
         #expect(ForensicScanner.evaluateVerifyResult((output: "", exitCode: 15), isUnsigned: false, cancellation: token) == .cancelled)
