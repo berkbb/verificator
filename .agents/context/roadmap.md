@@ -84,3 +84,10 @@
   - [x] Skips retired empty `<dict/>` tombstone LaunchAgent/LaunchDaemon plists (`com.google.keystone.*.plist`) and keeps Developer ID / Apple-signed quarantined updaters (`hasOfficialAppleChain`) at `IntegrityVerdict.clean` with informational quarantine badges.
 - [x] **System Posture Localization & UI Polish (`SystemPostureAuditView`, `ContentView`, `SystemSecurityFeaturesTests`)**:
   - [x] Trilingual (`tr`/`en`/`ro`) card detail summaries with raw CLI output tooltips, formatted `(%1$ld / %2$ld)` receipt counters, static `noParameterizedLKeyCalledWithoutArguments` guard test, and removal of duplicate sidebar back-home button.
+
+## Completed Milestones (v1.3.2 — 2026-11-28)
+
+- [x] **Finder Service Foreground Activation (`AppDelegate.auditServiceItem`)**:
+  - [x] Self re-open through `NSWorkspace.openApplication` (`activates = true`), `orderFrontRegardless()`, and a ~2 s main-window retry for cold launches and menu bar mode.
+- [x] **Ad-hoc Unsealed Bundle Zero False-Positive Calibration (`ForensicScanner`, `SystemAudit`)**:
+  - [x] `CodeSignatureVerificationOutcome.adhocUnsealedBundle` reports Homebrew-style ad-hoc binaries without a resource seal as a warning (`findingAdhocUnsealedBundle*`, `tr`/`en`/`ro`) instead of `IntegrityVerdict.tampered`.
