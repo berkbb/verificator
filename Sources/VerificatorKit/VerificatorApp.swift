@@ -219,19 +219,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         AppLog.shared.info(.app, "Service invoked", detail: urls.map(\.path).joined(separator: ", "))
-        NSApplication.shared.activate(ignoringOtherApps: true)
+        requestActivationFromBackground()
         AppModel.shared.handleIncomingURLs(urls)
         bringMainWindowToFront()
     }
 
-    private func bringMainWindowToFront() {
+    /// Services start the provider in the background while Finder stays frontmost, and macOS 14+
+    /// treats `activate(ignoringOtherApps:)` as a request it may decline. Re-opening our own bundle
+    /// through LaunchServices activates the app and re-creates the main window when it was closed.
+    private func requestActivationFromBackground() {
+        NSApplication.shared.activate(ignoringOtherApps: true)
+        let bundleURL = Bundle.main.bundleURL
+        guard bundleURL.pathExtension == "app" else { return }
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.activates = true
+        NSWorkspace.shared.openApplication(at: bundleURL, configuration: configuration)
+    }
+
+    private func bringMainWindowToFront(attempt: Int = 0) {
         if let window = NSApp.windows.first(where: { $0.identifier?.rawValue == WindowID.main }) {
             window.makeKeyAndOrderFront(nil)
+            window.orderFrontRegardless()
             return
         }
+        // The SwiftUI window may not exist yet on a cold launch or after being closed; keep trying for ~2 s.
+        guard attempt < 16 else { return }
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(120))
-            NSApp.windows.first(where: { $0.identifier?.rawValue == WindowID.main })?.makeKeyAndOrderFront(nil)
+            self.bringMainWindowToFront(attempt: attempt + 1)
         }
     }
 
