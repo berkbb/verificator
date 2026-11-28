@@ -3,6 +3,16 @@
 This file follows the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format and
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+- **Finder Service Did Not Bring the App to the Front (`AppDelegate.auditServiceItem`):**
+  - Services start the provider in the background while Finder stays frontmost, and macOS 14+ treats `NSApplication.activate(ignoringOtherApps:)` as a request it may decline. The service handler now re-opens its own bundle through `NSWorkspace.openApplication` with `activates = true`, orders the main window front with `orderFrontRegardless()`, and retries for about 2 seconds when the SwiftUI window does not exist yet (cold launch or closed window in menu bar mode).
+- **False `tampered` Verdict for Homebrew-Style Ad-hoc Binaries Inside a Bundle Wrapper (`ForensicScanner.evaluateVerifyResult`, `SystemAudit.inspectProcessExecutable`):**
+  - An ad-hoc Mach-O signed without a resource seal inside a `.app` wrapper (for example Homebrew `Python.framework/.../Python.app`) makes `codesign --verify` fail with `code has no resources but signature indicates they must be present`. This was reported as a critical `findingVerifyFailedTitle` and a `tampered` verdict in bundle, standalone executable, and running-process audits. It is now classified as the new `.adhocUnsealedBundle` outcome and reported as a warning (`findingAdhocUnsealedBundleTitle` / `findingAdhocUnsealedBundleDesc`, 1:1 in `tr`, `en`, `ro`). The same message on a non-ad-hoc signature remains a critical failure.
+- **Timing-Fragile Dock Progress Test (`DockProgressTests`):**
+  - `appModelCoordinatesDockProgressLifecycle` now polls for the cleared Dock state instead of sleeping a fixed 120 ms, which failed under parallel test load.
+
 ## [1.3.1] — 2026-11-15
 
 ### Added
