@@ -37,6 +37,11 @@ public struct VerifiedUpdateResult: Sendable, Equatable {
         self.signatureVerified = signatureVerified
         self.checksumVerified = checksumVerified
     }
+
+    /// Başarı metni yalnızca gerçekten doğrulanan denetimleri anar (SHA-256 tablosu yoksa yalnızca Ed25519).
+    public var successMessageKey: LKey {
+        checksumVerified ? .appUpdateVerifiedSuccess : .appUpdateVerifiedSignatureOnly
+    }
 }
 
 /// Verificator güncellemesini GitHub Releases üzerinden denetler ve indirilen sürümü SHA-256 + Ed25519 ile doğrular.
@@ -52,6 +57,7 @@ public enum AppUpdateChecker {
         case downloadFailed(Int)
         case missingPublicKey
         case missingVerificationMetadata
+        case missingSignature
         case checksumMismatch(expected: String, actual: String)
         case signatureInvalid
 
@@ -65,6 +71,8 @@ public enum AppUpdateChecker {
                 return "Embedded Ed25519 public key (VerificatorUpdatePublicEDKey) is missing."
             case .missingVerificationMetadata:
                 return "Release does not include .sig or SHA256SUMS verification metadata."
+            case .missingSignature:
+                return "Release does not include an Ed25519 .sig signature; the update was refused."
             case .checksumMismatch(let expected, let actual):
                 return "SHA-256 mismatch (expected \(expected.prefix(12))..., got \(actual.prefix(12))...)."
             case .signatureInvalid:
@@ -157,7 +165,7 @@ public enum AppUpdateChecker {
         return try parse(data, repository: repository)
     }
 
-    /// Sürüm arşivini geçici bir dosyaya indirir; varsa SHA-256 özetini ve Ed25519 `.sig` imzasını doğruladıktan sonra hedef klasöre taşır.
+    /// Sürüm arşivini geçici bir dosyaya indirir; Ed25519 `.sig` imzasını (zorunlu) ve varsa SHA-256 özetini doğruladıktan sonra hedef klasöre taşır.
     public static func downloadAndVerify(
         release: AppRelease,
         destinationDirectory: URL = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first ?? FileManager.default.temporaryDirectory,
@@ -169,6 +177,10 @@ public enum AppUpdateChecker {
         }
         guard release.signatureURL != nil || release.checksumsURL != nil else {
             throw VerifiedDownloadError.missingVerificationMetadata
+        }
+        // SHA256SUMS aynı sürüm kanalından gelir ve tek başına bir şey kanıtlamaz; Ed25519 imzası olmayan sürüm reddedilir.
+        guard release.signatureURL != nil else {
+            throw VerifiedDownloadError.missingSignature
         }
 
         let fm = FileManager.default
@@ -227,8 +239,8 @@ public enum AppUpdateChecker {
             signatureVerified = true
         }
 
-        guard checksumVerified || signatureVerified else {
-            throw VerifiedDownloadError.missingVerificationMetadata
+        guard signatureVerified else {
+            throw VerifiedDownloadError.missingSignature
         }
 
         try fm.createDirectory(at: destinationDirectory, withIntermediateDirectories: true)

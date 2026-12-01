@@ -170,6 +170,7 @@ public enum LKey: String, CaseIterable, Sendable, Codable {
     case appUpdateSection, appUpdateVersion, updateCheck, updateChecking
     case appUpdateAvailable, appUpdateUpToDate, appUpdateDownload, appUpdateNoReleases, updateAutoCheck
     case appUpdateDownloadAndVerify, appUpdateOpenInBrowser, appUpdateDownloading, appUpdateVerifiedSuccess, appUpdateVerifyFailed, appUpdateOpenInstaller
+    case appUpdateVerifiedSignatureOnly, appUpdateMissingSignature
     case appUpdateAvailableTitle, appUpdateUpToDateTitle, appUpdateNoReleasesTitle, appUpdateFailedTitle
     case settingsReset, settingsResetConfirm
     case shortcutCustomSection, shortcutReferenceSection, shortcutRecordPrompt, shortcutRecordHelp

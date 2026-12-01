@@ -508,13 +508,35 @@ public struct BundleAuditReport: Sendable, Equatable, Codable {
 
     /// Produces a PII-redacted copy of this report using a deterministic per-session `DiagnosticMasker`.
     public func redacted(using masker: DiagnosticMasker) -> BundleAuditReport {
+        // Ham araç çıktıları ve durum metinleri taranan yolu yankılar (`Executable=<yol>`, `<yol>: rejected`);
+        // `redact(text:)` yalnızca ev dizinini kısaltır. Önce bilinen yollar `maskPath` karşılıklarıyla değiştirilir
+        // (en uzun yol önce), böylece `bundlePath` alanında gizlenen klasör ve paket adları burada sızmaz.
+        var knownPaths: [String] = []
+        for base in [bundlePath, URL(fileURLWithPath: bundlePath).resolvingSymlinksInPath().path] where !base.isEmpty && base != "-" {
+            if !executableRelativePath.isEmpty {
+                knownPaths.append(base + "/" + executableRelativePath)
+            }
+            knownPaths.append(base)
+            knownPaths.append((base as NSString).deletingLastPathComponent)
+        }
+        let pathReplacements = knownPaths
+            .filter { $0.count > 1 }
+            .sorted { $0.count > $1.count }
+            .map { (raw: $0, masked: masker.maskPath($0)) }
+        func scrub(_ text: String) -> String {
+            var output = text
+            for replacement in pathReplacements where replacement.raw != replacement.masked {
+                output = output.replacingOccurrences(of: replacement.raw, with: replacement.masked)
+            }
+            return masker.redact(text: output)
+        }
         let maskedFirewall = firewallAppState.map {
             let maskedTarget = masker.maskPath($0.targetPath)
             return FirewallAppState(
                 targetPath: maskedTarget,
                 ruleStatus: $0.ruleStatus,
                 blockAllIncomingActive: $0.blockAllIncomingActive,
-                unblockCommand: masker.redact(text: $0.unblockCommand)
+                unblockCommand: ApplicationFirewall.unblockCommand(for: maskedTarget)
             )
         }
         return BundleAuditReport(
@@ -540,8 +562,8 @@ public struct BundleAuditReport: Sendable, Equatable, Codable {
             isNotarized: isNotarized,
             isQuarantined: isQuarantined,
             entitlements: entitlements,
-            spctlAssessment: spctlAssessment.map { masker.redact(text: $0) },
-            gatekeeperStatus: masker.redact(text: gatekeeperStatus),
+            spctlAssessment: spctlAssessment.map { scrub($0) },
+            gatekeeperStatus: scrub(gatekeeperStatus),
             revocationStatus: revocationStatus,
             cdHash: cdHash,
             scanDurationMs: scanDurationMs,
@@ -552,7 +574,7 @@ public struct BundleAuditReport: Sendable, Equatable, Codable {
                     severity: $0.severity,
                     titleKey: $0.titleKey,
                     descKey: $0.descKey,
-                    detailSuffix: masker.redact(text: $0.detailSuffix)
+                    detailSuffix: scrub($0.detailSuffix)
                 )
             },
             linkedDylibs: linkedDylibs.map {
@@ -576,9 +598,9 @@ public struct BundleAuditReport: Sendable, Equatable, Codable {
                 )
             },
             hookCategories: hookCategories,
-            rawCodesignOutput: masker.redact(text: rawCodesignOutput),
-            rawOtoolOutput: masker.redact(text: rawOtoolOutput),
-            rawEntitlementsOutput: masker.redact(text: rawEntitlementsOutput),
+            rawCodesignOutput: scrub(rawCodesignOutput),
+            rawOtoolOutput: scrub(rawOtoolOutput),
+            rawEntitlementsOutput: scrub(rawEntitlementsOutput),
             deceptiveNames: deceptiveNames.map { masker.redact(text: $0) },
             firewallAppState: maskedFirewall,
             internetAccessPolicy: internetAccessPolicy,

@@ -138,9 +138,8 @@ public enum ApplicationFirewall {
     }
 
     public static func unblockCommand(for path: String) -> String {
-        let escaped = path
-            .replacingOccurrences(of: "\\", with: "\\\\")
-            .replacingOccurrences(of: "\"", with: "\\\"")
-        return "sudo \(binaryPath) --unblockapp \"\(escaped)\""
+        // Tek tırnak içinde kabuk hiçbir şeyi genişletmez (`$(...)`, ters tırnak, `$VAR`); yalnızca gömülü tek tırnak kaçırılır.
+        let escaped = path.replacingOccurrences(of: "'", with: "'\\''")
+        return "sudo \(binaryPath) --unblockapp '\(escaped)'"
     }
 }

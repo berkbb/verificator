@@ -94,6 +94,41 @@ public enum DirectoryEntries {
     }
 }
 
+/// Denetlenen hedefin "içeriği değişti mi" parmak izi (rapor önbelleği ve izlenen klasörler için).
+/// Paketin kendi dizin girdisi iç dosyalar yerinde değişince değişmez; bu yüzden `Contents`, `Info.plist`,
+/// `_CodeSignature/CodeResources` ile `MacOS` ve `Frameworks` altındaki doğrudan girdilerin `stat` bilgisi de katılır.
+/// Yalnızca `stat` / `readdir` kullanır (dosya içeriği okunmaz), bu yüzden sık yoklama için yeterince ucuzdur.
+public enum TargetChangeFingerprint {
+    private static let maxChildrenPerDirectory = 256
+
+    public static func compute(atPath path: String) -> String {
+        var parts = [stamp(atPath: path)]
+        var isDir: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: path, isDirectory: &isDir), isDir.boolValue else {
+            return parts[0]
+        }
+        for relative in ["Contents", "Contents/Info.plist", "Contents/_CodeSignature/CodeResources"] {
+            parts.append(stamp(atPath: path + "/" + relative))
+        }
+        // `Contents` düzeni olmayan paketlerde (çerçeveler, sarmalanmış paketler) kök dizinin doğrudan girdileri kullanılır.
+        for relative in ["", "Contents/MacOS", "Contents/Frameworks"] {
+            let directory = relative.isEmpty ? path : path + "/" + relative
+            parts.append(stamp(atPath: directory))
+            for name in (DirectoryEntries.names(atPath: directory) ?? []).prefix(maxChildrenPerDirectory) {
+                parts.append(name + "=" + stamp(atPath: directory + "/" + name))
+            }
+        }
+        return parts.joined(separator: "|")
+    }
+
+    /// inode, boyut, mtime ve ctime; ctime `utimes` ile geri alınamadığı için mtime sahteciliğini de yakalar.
+    private static func stamp(atPath path: String) -> String {
+        var st = stat()
+        guard stat(path, &st) == 0 || lstat(path, &st) == 0 else { return "-" }
+        return "\(st.st_ino):\(st.st_size):\(st.st_mtimespec.tv_sec).\(st.st_mtimespec.tv_nsec):\(st.st_ctimespec.tv_sec).\(st.st_ctimespec.tv_nsec)"
+    }
+}
+
 /// Inspects `._*` AppleDouble sidecar names discovered via `DirectoryEntries`.
 /// Genuine macOS Finder/tar AppleDouble resource-fork files start with magic `0x00051607` and are never flagged;
 /// only `._*` regular files that actually disguise Mach-O binaries or POSIX executable scripts are surfaced.

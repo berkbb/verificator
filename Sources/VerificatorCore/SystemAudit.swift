@@ -910,7 +910,32 @@ public enum SystemAudit {
         var findings: [ForensicFinding] = []
         var verdict: IntegrityVerdict = .clean
 
-        if !sig.authorities.isEmpty && !sig.hasOfficialAppleChain {
+        // Gömülü sertifika adları tek başına kanıt değildir: resmi zincir, ikilinin kendi imzası ve kod sayfaları
+        // `anchor apple generic` ile doğrulandıktan sonra geçerli sayılır (yerinde yamalanmış ikili temiz listelenmez).
+        var hasOfficialAppleChain = sig.hasOfficialAppleChain
+        var officialSignatureFailure: String?
+        if hasOfficialAppleChain && cancellation?.isCancelled != true {
+            switch ForensicScanner.validateAppleAnchoredExecutable(atPath: path) {
+            case .valid:
+                break
+            case .notAppleAnchored:
+                hasOfficialAppleChain = false
+            case .invalid(let detail):
+                officialSignatureFailure = detail
+            }
+        }
+
+        if let officialSignatureFailure {
+            findings.append(
+                ForensicFinding(
+                    severity: .critical,
+                    titleKey: .findingVerifyFailedTitle,
+                    descKey: .findingVerifyFailedDesc,
+                    detailSuffix: officialSignatureFailure
+                )
+            )
+            verdict = .tampered
+        } else if !sig.authorities.isEmpty && !sig.hasOfficialAppleChain {
             findings.append(
                 ForensicFinding(
                     severity: .critical,
@@ -920,7 +945,7 @@ public enum SystemAudit {
                 )
             )
             verdict = .tampered
-        } else if !sig.hasOfficialAppleChain {
+        } else if !hasOfficialAppleChain {
             // Only inspect codesign verify / hook symbols when not protected by official Apple root chain.
             let verification = ForensicScanner.verifyCodeSignature(
                 at: path,
@@ -975,7 +1000,7 @@ public enum SystemAudit {
         return BinaryForensicBaseline(
             teamIdentifier: sig.teamId,
             authorities: sig.authorities,
-            hasOfficialAppleChain: sig.hasOfficialAppleChain,
+            hasOfficialAppleChain: hasOfficialAppleChain,
             isAdhoc: sig.isAdhoc,
             isUnsigned: sig.isUnsigned,
             isQuarantined: isQuarantined,

@@ -77,7 +77,8 @@ struct SiblingSecurityAdditionsTests {
         let cmd = ApplicationFirewall.unblockCommand(for: "/Applications/My \"App\".app")
         #expect(cmd.contains("--unblockapp"))
         #expect(cmd.hasPrefix("sudo /usr/libexec/ApplicationFirewall/socketfilterfw"))
-        #expect(cmd.contains("\\\"App\\\""))
+        // Yol tek tırnak içinde verilir; çift tırnak kaçırılmaz ve kabuk hiçbir şeyi genişletmez.
+        #expect(cmd.hasSuffix(" --unblockapp '/Applications/My \"App\".app'"))
     }
 
     @Test("ExpectedChecksum parses hex, GNU, BSD, multi-line files, and rejects weak hashes")

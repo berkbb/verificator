@@ -38,6 +38,8 @@ public final class AppModel {
     public var currentBundleURL: URL?
     public var report: BundleAuditReport?
     public var cachedReports: [String: BundleAuditReport] = [:]
+    /// Önbelleğe alınan her raporun, denetim anındaki disk parmak izi (`TargetChangeFingerprint`).
+    @ObservationIgnored private var cachedReportFingerprints: [String: String] = [:]
     public var isScanning = false
     public var selectedTab = 0
     public var copiedFeedback = false
@@ -127,6 +129,9 @@ public final class AppModel {
     @ObservationIgnored private var activeScanTask: Task<Void, Never>?
     @ObservationIgnored private var activeScanToken: ScanCancellationToken?
     @ObservationIgnored private var scanGeneration = UUID()
+    @ObservationIgnored private var batchGeneration = UUID()
+    @ObservationIgnored private var runningGeneration = UUID()
+    @ObservationIgnored private var persistenceGeneration = UUID()
     @ObservationIgnored private var activeBatchTask: Task<Void, Never>?
     @ObservationIgnored private var activeBatchToken: ScanCancellationToken?
     @ObservationIgnored private var activeDiffTask: Task<Void, Never>?
@@ -397,7 +402,7 @@ public final class AppModel {
         }
         currentBundleURL = resolved
         beginDockProgress(initialFraction: 0.12)
-        if !forceRescan, let cached = cachedReports[resolved.path] {
+        if !forceRescan, let cached = freshCachedReport(forPath: resolved.path) {
             let execPath: String?
             if cached.targetKind == .appBundle || cached.targetKind == .nestedBundle {
                 execPath = URL(fileURLWithPath: cached.bundlePath)
@@ -423,6 +428,8 @@ public final class AppModel {
         let opts = settings.scanOptions
         let token = ScanCancellationToken()
         activeScanToken = token
+        // Parmak izi denetimden önce alınır; tarama sürerken değişen paket bir sonraki açılışta yeniden denetlenir.
+        let fingerprint = TargetChangeFingerprint.compute(atPath: resolved.path)
 
         final class WeakModelBox: @unchecked Sendable {
             @MainActor weak var value: AppModel?
@@ -439,7 +446,7 @@ public final class AppModel {
             }
             await MainActor.run {
                 guard let self, !Task.isCancelled, !token.isCancelled, self.scanGeneration == generation else { return }
-                self.cachedReports[resolved.path] = result
+                self.cacheReport(result, forPath: resolved.path, fingerprint: fingerprint)
                 self.settings.noteOpened(resolved, verdict: result.verdict)
                 self.observeSignatureBaseline(for: result, emitBanner: true)
                 self.report = result
@@ -467,6 +474,23 @@ public final class AppModel {
         }
     }
 
+    /// Raporu, hedefin o anki disk parmak iziyle birlikte önbelleğe alır.
+    func cacheReport(_ report: BundleAuditReport, forPath path: String, fingerprint: String? = nil) {
+        cachedReports[path] = report
+        cachedReportFingerprints[path] = fingerprint ?? TargetChangeFingerprint.compute(atPath: path)
+    }
+
+    /// Önbellekteki raporu yalnızca hedef denetimden beri diskte değişmediyse döndürür; değiştiyse bayat girdiyi atar.
+    func freshCachedReport(forPath path: String) -> BundleAuditReport? {
+        guard let cached = cachedReports[path] else { return nil }
+        guard cachedReportFingerprints[path] == TargetChangeFingerprint.compute(atPath: path) else {
+            cachedReports[path] = nil
+            cachedReportFingerprints[path] = nil
+            return nil
+        }
+        return cached
+    }
+
     /// Mevcut açık olan .app paketini yeniden tarar (Refresh / ⌘R).
     public func refreshCurrentBundle() {
         guard !isScanning, let url = currentBundleURL else { return }
@@ -492,6 +516,7 @@ public final class AppModel {
     public func clearAllHistory() {
         settings.clearRecents()
         cachedReports.removeAll()
+        cachedReportFingerprints.removeAll()
     }
 
     public func resetAllSettings() {
@@ -521,6 +546,7 @@ public final class AppModel {
         runningSummary = nil
         persistenceSummary = nil
         cachedReports.removeAll()
+        cachedReportFingerprints.removeAll()
         aiSummaries.removeAll()
         aiChecks = []
         updateDownloadState = .idle
@@ -611,6 +637,8 @@ public final class AppModel {
         beginDockProgress(initialFraction: 0.05)
         let token = ScanCancellationToken()
         activeBatchToken = token
+        let generation = UUID()
+        batchGeneration = generation
 
         final class WeakModelBox: @unchecked Sendable {
             @MainActor weak var value: AppModel?
@@ -630,9 +658,10 @@ public final class AppModel {
             }
 
             await MainActor.run {
-                guard let model = weakBox.value else { return }
+                // İptal edilip yerine yenisi başlatılan bir çalıştırma, yeni çalıştırmanın durumunu ezmemeli.
+                guard let model = weakBox.value, model.batchGeneration == generation else { return }
                 for item in summary.reports {
-                    model.cachedReports[item.bundlePath] = item
+                    model.cacheReport(item, forPath: item.bundlePath)
                     model.observeSignatureBaseline(for: item, emitBanner: false)
                 }
                 model.batchSummary = summary
@@ -882,8 +911,8 @@ public final class AppModel {
         beginDockProgress(initialFraction: 0.10)
 
         let opts = settings.scanOptions
-        let cachedBase = (baseURL.pathExtension.lowercased() != "json") ? cachedReports[baseURL.path] : nil
-        let cachedTarget = (newURL.pathExtension.lowercased() != "json") ? cachedReports[newURL.path] : nil
+        let cachedBase = (baseURL.pathExtension.lowercased() != "json") ? freshCachedReport(forPath: baseURL.path) : nil
+        let cachedTarget = (newURL.pathExtension.lowercased() != "json") ? freshCachedReport(forPath: newURL.path) : nil
         let token = ScanCancellationToken()
         activeDiffToken = token
 
@@ -931,10 +960,10 @@ public final class AppModel {
                 await MainActor.run {
                     guard let self, !token.isCancelled else { return }
                     if !baseEndpoint.isFromSavedJSON {
-                        self.cachedReports[baseEndpoint.report.bundlePath] = baseEndpoint.report
+                        self.cacheReport(baseEndpoint.report, forPath: baseEndpoint.report.bundlePath)
                     }
                     if !newEndpoint.isFromSavedJSON {
-                        self.cachedReports[newEndpoint.report.bundlePath] = newEndpoint.report
+                        self.cacheReport(newEndpoint.report, forPath: newEndpoint.report.bundlePath)
                     }
                     self.diffBaselineEndpoint = baseEndpoint
                     self.diffTargetEndpoint = newEndpoint
@@ -988,6 +1017,8 @@ public final class AppModel {
         let opts = settings.scanOptions
         let token = ScanCancellationToken()
         activeRunningToken = token
+        let generation = UUID()
+        runningGeneration = generation
 
         final class WeakModelBox: @unchecked Sendable {
             @MainActor weak var value: AppModel?
@@ -1006,7 +1037,7 @@ public final class AppModel {
                 }
             }
             await MainActor.run {
-                guard let model = weakBox.value else { return }
+                guard let model = weakBox.value, model.runningGeneration == generation else { return }
                 model.runningSummary = summary
                 model.isScanningRunning = false
                 model.activeRunningTask = nil
@@ -1044,6 +1075,8 @@ public final class AppModel {
         let opts = settings.scanOptions
         let token = ScanCancellationToken()
         activePersistenceToken = token
+        let generation = UUID()
+        persistenceGeneration = generation
 
         final class WeakModelBox: @unchecked Sendable {
             @MainActor weak var value: AppModel?
@@ -1062,7 +1095,7 @@ public final class AppModel {
                 }
             }
             await MainActor.run {
-                guard let model = weakBox.value else { return }
+                guard let model = weakBox.value, model.persistenceGeneration == generation else { return }
                 model.persistenceSummary = summary
                 model.isScanningPersistence = false
                 model.activePersistenceTask = nil
@@ -1194,7 +1227,7 @@ public final class AppModel {
     }
 
     private func handleWatchedFolderReport(_ audited: BundleAuditReport) {
-        cachedReports[audited.bundlePath] = audited
+        cacheReport(audited, forPath: audited.bundlePath)
         let change = signatureTracker.observe(report: audited)
         try? signatureStore.save(signatureTracker)
 
@@ -1726,7 +1759,9 @@ public final class AppModel {
             updateDownloadState = .verified(result)
             NSWorkspace.shared.activateFileViewerSelecting([result.fileURL])
         } catch {
-            let detail = error.localizedDescription
+            let detail = (error as? AppUpdateChecker.VerifiedDownloadError) == .missingSignature
+                ? settings.t(.appUpdateMissingSignature)
+                : error.localizedDescription
             updateDownloadState = .failed(detail)
             AppLog.shared.error(.update, "Update download or cryptographic verification failed", detail: detail)
         }

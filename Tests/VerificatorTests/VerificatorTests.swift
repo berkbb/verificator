@@ -1056,6 +1056,7 @@ struct VerificatorTests {
 
         let timedOutOutcome = ForensicScanner.evaluateVerifyResult(
             (output: "Process timed out after 180s", exitCode: ForensicScanner.timedOutToolExitCode),
+            path: "/Applications/Demo.app",
             isUnsigned: false
         )
         #expect(timedOutOutcome == .timedOut("Process timed out after 180s"))
@@ -1070,6 +1071,7 @@ struct VerificatorTests {
 
         let failedOutcome = ForensicScanner.evaluateVerifyResult(
             (output: "invalid signature (code or signature have been modified)", exitCode: 1),
+            path: "/Applications/Demo.app",
             isUnsigned: false
         )
         #expect(failedOutcome == .failed("invalid signature (code or signature have been modified)"))
@@ -1081,17 +1083,19 @@ struct VerificatorTests {
         #expect(failedFindings.first?.titleKey == .findingVerifyFailedTitle)
 
         let unsignedOutcome = ForensicScanner.evaluateVerifyResult(
-            (output: "code object is not signed at all", exitCode: 1),
+            (output: "/Applications/Demo.app: code object is not signed at all", exitCode: 1),
+            path: "/Applications/Demo.app",
             isUnsigned: false
         )
         #expect(unsignedOutcome == .skippedUnsigned)
-        #expect(ForensicScanner.evaluateVerifyResult((output: "", exitCode: 0), isUnsigned: false) == .valid)
+        #expect(ForensicScanner.evaluateVerifyResult((output: "", exitCode: 0), path: "/Applications/Demo.app", isUnsigned: false) == .valid)
 
         // Homebrew-style ad-hoc Mach-O signed without a resource seal inside a .app wrapper
         // (e.g. Python.framework/.../Python.app) must not be reported as tampered.
         let unsealedMessage = "Python.app: code has no resources but signature indicates they must be present"
         let unsealedAdhocOutcome = ForensicScanner.evaluateVerifyResult(
             (output: unsealedMessage, exitCode: 1),
+            path: "Python.app",
             isUnsigned: false,
             isAdhoc: true
         )
@@ -1106,6 +1110,7 @@ struct VerificatorTests {
         // The same codesign message on a non-ad-hoc (vendor-signed) target stays a hard failure.
         let unsealedVendorOutcome = ForensicScanner.evaluateVerifyResult(
             (output: unsealedMessage, exitCode: 1),
+            path: "Python.app",
             isUnsigned: false,
             isAdhoc: false
         )
@@ -1113,7 +1118,7 @@ struct VerificatorTests {
 
         let token = ScanCancellationToken()
         token.cancel()
-        #expect(ForensicScanner.evaluateVerifyResult((output: "", exitCode: 15), isUnsigned: false, cancellation: token) == .cancelled)
+        #expect(ForensicScanner.evaluateVerifyResult((output: "", exitCode: 15), path: "/Applications/Demo.app", isUnsigned: false, cancellation: token) == .cancelled)
 
         var spctlFindings: [ForensicFinding] = []
         ForensicScanner.appendGatekeeperFindings(

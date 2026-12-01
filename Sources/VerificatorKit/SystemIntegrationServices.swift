@@ -152,6 +152,8 @@ public final class WatchedFolderService {
     public struct FileFingerprint: Equatable, Sendable {
         public let modifiedSeconds: Int64
         public let inode: UInt64
+        /// Paket içeriğini (ana ikili, imza, Frameworks) de kapsayan parmak izi; yerinde değişiklikleri yakalar.
+        public let contentStamp: String
     }
 
     public private(set) var isRunning = false
@@ -164,6 +166,8 @@ public final class WatchedFolderService {
     @ObservationIgnored private var monitorTask: Task<Void, Never>?
     @ObservationIgnored private var activeScanTask: Task<Void, Never>?
     @ObservationIgnored private var seenEntries: [String: FileFingerprint] = [:]
+    /// Son toplamada değişmiş bulunan girdilerin önceki parmak izleri; denetim tamamlanmazsa geri yüklenir.
+    @ObservationIgnored private var previousEntries: [String: FileFingerprint?] = [:]
     @ObservationIgnored private var initializedFolders: Set<String> = []
 
     public init() {}
@@ -225,6 +229,7 @@ public final class WatchedFolderService {
         includeBaseline: Bool
     ) -> [URL] {
         var targets: [URL] = []
+        previousEntries.removeAll()
         let supported = ForensicScanner.supportedBundleExtensions
             .union(ForensicScanner.supportedContainerExtensions)
 
@@ -250,6 +255,7 @@ public final class WatchedFolderService {
 
                 if includeBaseline || (!isFirstVisit && previous != statInfo) {
                     changedInFolder.append(entry.url)
+                    previousEntries[entryPath] = previous
                 }
             }
 
@@ -257,6 +263,14 @@ public final class WatchedFolderService {
             targets.append(contentsOf: changedInFolder)
         }
         return targets
+    }
+
+    /// Denetimi tamamlanmayan (iptal edilen) hedeflerin parmak izini geri alır; sonraki yoklamada yeniden kuyruğa girerler.
+    func restoreUnauditedTargets(_ urls: [URL]) {
+        for url in urls {
+            guard let previous = previousEntries[url.path] else { continue }
+            seenEntries[url.path] = previous
+        }
     }
 
     private func pollFolders(
@@ -276,8 +290,11 @@ public final class WatchedFolderService {
         // Cap manual immediate passes to avoid unbounded background waits in huge folders.
         let batch = includeBaseline ? Array(targets.prefix(32)) : targets
         var issues = 0
-        for url in batch {
-            if Task.isCancelled { break }
+        for (index, url) in batch.enumerated() {
+            if Task.isCancelled {
+                restoreUnauditedTargets(Array(batch[index...]))
+                break
+            }
             let audited = await Task.detached(priority: .utility) {
                 ForensicScanner.auditTarget(at: url, options: scanOptions)
             }.value
@@ -311,7 +328,8 @@ public final class WatchedFolderService {
         guard lstat(path, &st) == 0 else { return nil }
         return FileFingerprint(
             modifiedSeconds: Int64(st.st_mtimespec.tv_sec),
-            inode: UInt64(st.st_ino)
+            inode: UInt64(st.st_ino),
+            contentStamp: TargetChangeFingerprint.compute(atPath: path)
         )
     }
 }

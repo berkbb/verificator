@@ -897,7 +897,7 @@ private struct EngineAndUpdateSettingsView: View {
         case .verified(let result):
             VStack(alignment: .leading, spacing: 6) {
                 Label(
-                    settings.t(.appUpdateVerifiedSuccess, String(result.sha256.prefix(12)), result.fileURL.lastPathComponent),
+                    settings.t(result.successMessageKey, String(result.sha256.prefix(12)), result.fileURL.lastPathComponent),
                     systemImage: "checkmark.seal.fill"
                 )
                 .font(.footnote)

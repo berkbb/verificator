@@ -2,6 +2,7 @@
 import CryptoKit
 import Darwin
 import Foundation
+import Security
 
 /// 4 katmanlı, sıfır yanlış pozitif (0% FP) garantili salt-okunur macOS adli paket denetçisi.
 public enum ForensicScanner {
@@ -100,6 +101,8 @@ public enum ForensicScanner {
         var hasHardenedRuntime: Bool = false
         var isNotarized: Bool = false
         var cdHash: String = "-"
+        /// `anchor apple generic` gereksiniminin Security.framework ile sınanmış sonucu; sınanmadıysa `nil` (ör. `pkgutil` yolu).
+        var appleAnchorVerified: Bool? = nil
 
         var isDevelopmentCertificate: Bool {
             guard let leaf = authorities.first else { return false }
@@ -107,7 +110,9 @@ public enum ForensicScanner {
         }
 
         var hasOfficialAppleChain: Bool {
-            authorities.contains {
+            // Sertifika adlarını taranan öğe belirler; zincir Apple köküne bağlanmıyorsa ad eşleşmesi resmi sayılmaz.
+            guard appleAnchorVerified != false else { return false }
+            return authorities.contains {
                 $0.contains("Apple Root CA")
                     || $0.contains("Developer ID Application")
                     || $0.contains("Developer ID Installer")
@@ -132,7 +137,8 @@ public enum ForensicScanner {
     ) -> (info: SignatureInfo, raw: String) {
         let out = runTool("/usr/bin/codesign", args: ["-dvvv", path], cancellation: cancellation).output
         var info = SignatureInfo()
-        if out.contains("code object is not signed at all") {
+        let trusted = trustedSignature(atPath: path)
+        if trusted?.isUnsigned ?? toolOutput(out, reports: unsignedCodeMarker, forPath: path) {
             info.isUnsigned = true
             return (info, out)
         }
@@ -157,7 +163,119 @@ public enum ForensicScanner {
                 info.cdHash = String(line.dropFirst("CDHash=".count))
             }
         }
+        // `codesign -dvvv` çıktısı taranan yolu ve imza kimliğini ham olarak yankılar; satır sonu içeren bir klasör adı
+        // ya da imza kimliği sahte `Authority=` satırları üretebilir. Kimlik alanları yalnızca Security.framework'ten alınır.
+        if let trusted {
+            info.identifier = trusted.identifier
+            info.teamId = trusted.teamId
+            info.authorities = trusted.authorities
+            info.isAdhoc = trusted.isAdhoc
+            info.hasHardenedRuntime = trusted.hasHardenedRuntime
+            info.cdHash = trusted.cdHash
+            info.appleAnchorVerified = trusted.appleAnchorVerified
+        } else {
+            info.teamId = "not set"
+            info.authorities = []
+            info.appleAnchorVerified = false
+        }
+        info.isNotarized = info.isNotarized && info.appleAnchorVerified == true
         return (info, out)
+    }
+
+    internal static let unsignedCodeMarker = "code object is not signed at all"
+
+    /// `codesign` / `spctl` hata ve durum satırları `<yol>: <ileti>` biçimindedir. İleti yalnızca bu önekte aranır;
+    /// böylece iletiyi adında taşıyan bir dosya ya da klasör sonucu taklit edemez.
+    internal static func toolOutput(_ output: String, reports marker: String, forPath path: String) -> Bool {
+        output.hasPrefix("\(path): \(marker)")
+    }
+
+    private static let basicValidateOnly = SecCSFlags(rawValue: (1 << 1) | (1 << 2))
+    private static let skipResourceValidation = SecCSFlags(rawValue: 1 << 2)
+
+    private static func appleAnchorRequirement() -> SecRequirement? {
+        var requirement: SecRequirement?
+        guard SecRequirementCreateWithString("anchor apple generic" as CFString, [], &requirement) == errSecSuccess else {
+            return nil
+        }
+        return requirement
+    }
+
+    /// İmza kimliğini Security.framework üzerinden okur (`SecCodeCopySigningInformation`); taranan yolun ya da imza
+    /// kimliği metninin etkileyemeyeceği tek kaynaktır. Kod nesnesi açılamazsa `nil` döner.
+    internal static func trustedSignature(atPath path: String) -> SignatureInfo? {
+        var staticCode: SecStaticCode?
+        guard SecStaticCodeCreateWithPath(URL(fileURLWithPath: path) as CFURL, [], &staticCode) == errSecSuccess,
+              let staticCode else {
+            return nil
+        }
+        var infoCF: CFDictionary?
+        let status = SecCodeCopySigningInformation(staticCode, SecCSFlags(rawValue: kSecCSSigningInformation), &infoCF)
+        var info = SignatureInfo()
+        if status == errSecCSUnsigned {
+            info.isUnsigned = true
+            return info
+        }
+        guard status == errSecSuccess, let dict = infoCF as? [String: Any] else { return nil }
+        guard let identifier = dict[kSecCodeInfoIdentifier as String] as? String else {
+            info.isUnsigned = true
+            return info
+        }
+        info.identifier = identifier
+        if let team = dict[kSecCodeInfoTeamIdentifier as String] as? String, !team.isEmpty {
+            info.teamId = team
+        }
+        let certificates = dict[kSecCodeInfoCertificates as String] as? [SecCertificate] ?? []
+        info.authorities = certificates.map { certificate in
+            var commonName: CFString?
+            guard SecCertificateCopyCommonName(certificate, &commonName) == errSecSuccess, let commonName else {
+                return "(unavailable info)"
+            }
+            return commonName as String
+        }
+        let flags = (dict[kSecCodeInfoFlags as String] as? NSNumber)?.uint32Value ?? 0
+        info.isAdhoc = flags & 0x0002 != 0
+        info.hasHardenedRuntime = flags & 0x10000 != 0
+        if let unique = dict[kSecCodeInfoUnique as String] as? Data {
+            info.cdHash = unique.map { String(format: "%02x", $0) }.joined()
+        }
+        // Zincirin gerçekten Apple köküne bağlandığını sına; yalnızca imza ve sertifika zinciri doğrulanır (kaynak özetleri değil), bu yüzden ucuzdur.
+        if certificates.isEmpty {
+            info.appleAnchorVerified = false
+        } else if let requirement = appleAnchorRequirement() {
+            info.appleAnchorVerified = SecStaticCodeCheckValidity(staticCode, basicValidateOnly, requirement) == errSecSuccess
+        } else {
+            info.appleAnchorVerified = false
+        }
+        return info
+    }
+
+    internal enum AppleAnchoredExecutableCheck: Equatable, Sendable {
+        case valid
+        /// İkilinin kendisi Apple köküne bağlı bir imza taşımıyor (ör. resmi paketin içindeki ad-hoc yardımcı).
+        case notAppleAnchored
+        case invalid(String)
+    }
+
+    /// Çalıştırılabilir dosyanın imzasını ve kod sayfalarını `anchor apple generic` gereksinimiyle süreç içinde doğrular.
+    /// Paket kaynak mühürleri özetlenmez; maliyet yalnızca ikili boyutuyla sınırlıdır.
+    internal static func validateAppleAnchoredExecutable(atPath path: String) -> AppleAnchoredExecutableCheck {
+        var staticCode: SecStaticCode?
+        guard SecStaticCodeCreateWithPath(URL(fileURLWithPath: path) as CFURL, [], &staticCode) == errSecSuccess,
+              let staticCode,
+              let requirement = appleAnchorRequirement() else {
+            return .notAppleAnchored
+        }
+        let status = SecStaticCodeCheckValidity(staticCode, skipResourceValidation, requirement)
+        switch status {
+        case errSecSuccess:
+            return .valid
+        case errSecCSReqFailed, errSecCSUnsigned:
+            return .notAppleAnchored
+        default:
+            let message = SecCopyErrorMessageString(status, nil) as String? ?? "OSStatus \(status)"
+            return .invalid(message)
+        }
     }
 
     internal static func parseArchitectures(
@@ -283,7 +401,8 @@ public enum ForensicScanner {
         )
         guard res.exitCode == 0 else { return ([], "") }
         let raw = res.output
-        let xmlStart = raw.range(of: "<?xml") ?? raw.range(of: "<plist")
+        // Gerçek XML, yankılanan `Executable=<yol>` satırından sonra gelir; yol içindeki sahte "<?xml" başlangıç sayılmaz.
+        let xmlStart = raw.range(of: "<?xml", options: .backwards) ?? raw.range(of: "<plist", options: .backwards)
         guard let start = xmlStart else { return ([], "") }
         let xmlString = String(raw[start.lowerBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
         guard let data = xmlString.data(using: .utf8),
@@ -816,9 +935,10 @@ public enum ForensicScanner {
             timeoutSeconds: timeoutSeconds,
             cancellation: cancellation
         )
-        let resolvedUnsigned = isUnsigned || verifyResult.output.contains("code object is not signed at all")
+        let resolvedUnsigned = isUnsigned || toolOutput(verifyResult.output, reports: unsignedCodeMarker, forPath: path)
         let outcome = evaluateVerifyResult(
             verifyResult,
+            path: path,
             isUnsigned: resolvedUnsigned,
             isAdhoc: isAdhoc,
             cancellation: cancellation
@@ -845,6 +965,7 @@ public enum ForensicScanner {
 
     internal static func evaluateVerifyResult(
         _ result: (output: String, exitCode: Int32),
+        path: String,
         isUnsigned: Bool,
         isAdhoc: Bool = false,
         cancellation: ScanCancellationToken? = nil
@@ -852,7 +973,7 @@ public enum ForensicScanner {
         if cancellation?.isCancelled == true || result.exitCode == cancelledToolExitCode {
             return .cancelled
         }
-        if isUnsigned || result.output.contains("code object is not signed at all") {
+        if isUnsigned || toolOutput(result.output, reports: unsignedCodeMarker, forPath: path) {
             return .skippedUnsigned
         }
         if result.exitCode == timedOutToolExitCode {
@@ -862,7 +983,7 @@ public enum ForensicScanner {
         if result.exitCode == 0 {
             return .valid
         }
-        if isAdhoc && result.output.contains(adhocUnsealedBundleMarker) {
+        if isAdhoc && toolOutput(result.output, reports: adhocUnsealedBundleMarker, forPath: path) {
             return .adhocUnsealedBundle(result.output.trimmingCharacters(in: .whitespacesAndNewlines))
         }
         return .failed(result.output.trimmingCharacters(in: .whitespacesAndNewlines))
@@ -939,7 +1060,7 @@ public enum ForensicScanner {
             let status = compact.isEmpty ? "Process timed out after \(Int(timeoutSeconds))s" : compact
             return (false, true, status)
         }
-        let accepted = res.exitCode == 0 || compact.localizedCaseInsensitiveContains("accepted")
+        let accepted = res.exitCode == 0 || toolOutput(res.output, reports: "accepted", forPath: bundlePath)
         return (accepted, false, compact.isEmpty ? "exit \(res.exitCode)" : compact)
     }
 
