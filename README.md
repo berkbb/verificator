@@ -67,13 +67,13 @@ A native macOS 26+ forensic security inspector, built with SwiftUI and Liquid Gl
 
 Double-click in Finder:
 
-- **`Paketle.command`** (package): runs the test suite and produces a universal `build/Verificator.app` plus a `.dmg`, an Ed25519 signature (`.dmg.sig`), and a `SHA256SUMS.txt` checksum file under `dist/`.
+- **`Paketle.command`** (package): runs the test suite and produces a universal `build/Verificator.app` plus a `.dmg`, two Ed25519 signatures (`.dmg.sig` and the version-bound `.dmg.relsig`), and a `SHA256SUMS.txt` checksum file under `dist/`.
 - **`Yayimla.command`** (publish): first shows what it will do in dry-run mode. If you confirm, it packages the release and uploads it to GitHub Releases with a `v<version>` tag.
 
 The same tasks from the terminal:
 
 ```bash
-./Scripts/package.sh                  # tests + universal .app + .dmg + .dmg.sig + SHA256SUMS.txt
+./Scripts/package.sh                  # tests + universal .app + .dmg + .dmg.sig + .dmg.relsig + SHA256SUMS.txt
 ./Scripts/build_app.sh                # build/Verificator.app only
 ./Scripts/set-version.sh 1.2.1        # bump version (Support/Info.plist + AppInfo fallback)
 ./Scripts/release.sh --dry-run        # rehearse a release without sending anything

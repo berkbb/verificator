@@ -87,7 +87,8 @@ Verificator/
 - **Ed25519 Release Signing (`Scripts/update_signing.swift`):**
   - The Ed25519 private key is stored in the macOS login keychain under service `com.babadogantech.verificator.update-signing` with a mode-`0600` backup in `.secrets/ed25519-private-key.txt` (git-ignored).
   - The base64 public key is embedded in `Support/Info.plist` under `VerificatorUpdatePublicEDKey`.
-  - `Scripts/package.sh` signs `dist/Verificator-<version>.dmg` to `dist/Verificator-<version>.dmg.sig` and verifies the signature before writing `dist/SHA256SUMS.txt`.
+  - `Scripts/package.sh` signs `dist/Verificator-<version>.dmg` twice and verifies both signatures before writing `dist/SHA256SUMS.txt`: `.dmg.sig` covers the DMG bytes only (`sign` / `verify`; required by 1.3.3 and earlier), `.dmg.relsig` covers `verificator-update-v1\n<version>\n<SHA-256>\n` (`sign-release` / `verify-release`; required by later versions, see `UpdateSignature.message`). It exits with status 1 when the public key is missing, does not match the keychain key, or a signature cannot be produced or verified.
+  - `Scripts/release.sh` requires a clean `main` equal to `origin/main` and a tag that exists neither locally nor on the remote, takes the notes from the `## [<version>]` section of `CHANGELOG.md` (a link to that section when they exceed 120,000 bytes), uploads `.dmg`, `.dmg.sig`, `.dmg.relsig`, and `SHA256SUMS.txt`, and never deletes a tag or release.
 
 ## Adding strings (localization)
 
@@ -101,5 +102,5 @@ Verificator/
 swift build                      # quick development build
 swift test                       # unit, 1:1 localization parity, and 0% FP forensic calibration tests
 ./Scripts/build_app.sh           # build/Verificator.app
-./Scripts/package.sh             # tests + universal .app + dist/Verificator-<version>.dmg, .dmg.sig, SHA256SUMS.txt
+./Scripts/package.sh             # tests + universal .app + dist/Verificator-<version>.dmg, .dmg.sig, .dmg.relsig, SHA256SUMS.txt
 ```

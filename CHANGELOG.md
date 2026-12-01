@@ -8,6 +8,22 @@ This file follows the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) f
 ## [1.3.3] — 2026-12-01
 
 ### Security
+- **Update Signature Is Bound to the Release Version (`UpdateSignature.message`, `AppUpdateChecker.downloadAndVerify`):**
+  - The in-app update now requires a second asset, `Verificator-<version>.dmg.relsig`: an Ed25519 signature over `verificator-update-v1\n<version>\n<lowercase SHA-256 of the DMG>\n`. A DMG signed for an older version is refused when it is offered under a newer version number (downgrade replay). The version comes from the release tag and must be plain version text (`AppUpdateChecker.isVersionText`).
+  - The legacy `Verificator-<version>.dmg.sig` (signature over the DMG bytes only) is still produced and uploaded, because 1.3.3 and earlier require it; from this version on it is not sufficient, and a release without `.dmg.relsig` is refused before anything is downloaded (`VerifiedDownloadError.missingSignature`, existing `appUpdateMissingSignature` text).
+  - A build without the embedded public key (`missingPublicKey`) and an archive name that is empty, `.`, `..`, or contains `/` (`badFileName`) are refused before any request.
+  - `Scripts/update_signing.swift` gains `sign-release <version> <file>` and `verify-release <version> <file> <sig> <pubkey>`; the existing commands, the keychain service, and the key are unchanged.
+- **Packaging and Release Scripts Fail Closed (`Scripts/package.sh`, `Scripts/release.sh`):**
+  - `package.sh` exits with status 1 when `VerificatorUpdatePublicEDKey` is missing from `Support/Info.plist`, when it does not match the keychain key, or when either signature cannot be produced or verified; it no longer ships an unsigned DMG with a warning.
+  - `release.sh` requires a clean working tree on `main` equal to `origin/main`, refuses when the tag already exists locally or on the remote, takes the notes from the `## [<version>]` section of `CHANGELOG.md` instead of `--generate-notes`, requires the `.dmg`, `.dmg.sig`, `.dmg.relsig`, and `SHA256SUMS.txt`, and never deletes a tag or release. Notes larger than 120,000 bytes are replaced by a link to the changelog section (GitHub rejects a release body over 125,000 characters).
+
+### Fixed
+- **In-Place Changes Deep Inside a Bundle Were Not Noticed (`TargetChangeFingerprint`):**
+  - The fingerprint behind the report cache and the watched folders now walks the code-bearing directories of the bundle breadth-first (`Contents`, `MacOS`, `Frameworks`, `PlugIns`, `XPCServices`, `Helpers`, `Versions/*`, nested bundles) and stamps their direct entries plus `_CodeSignature/CodeResources` and `Resources/Info.plist`, so a file modified in place inside `X.framework/Versions/A/` or a nested helper app is detected. It still reads no file contents.
+  - Limits per target: 12 directory levels, 256 opened directories, 4,096 stamped entries. In-place changes inside directories that carry no code (`Resources/*.lproj`, `Resources/app.asar.unpacked`, the `Resources` folder of nested bundles, `Contents/Developer`) and entries beyond the limits are not detected.
+  - The watched-folder poll collects the fingerprints off the main thread (`WatchedFolderService.snapshot(of:)`).
+
+### Security
 - **Forged `Authority=` Lines No Longer Produce an Official Signer (`ForensicScanner.parseSignature`, `SignatureInfo.hasOfficialAppleChain`):**
   - `codesign -dvvv` echoes the scanned path and the signing identifier raw, so a line feed in a folder name or in an ad-hoc signing identifier could inject `Authority=Developer ID Application: …` / `Authority=Apple Root CA` lines and turn an ad-hoc bundle into a "clean, officially signed" one with hook scanning disabled. Signer identity (identifier, team, certificate chain, ad-hoc and hardened-runtime flags, `CDHash`) is now read through `Security.framework` (`SecStaticCodeCreateWithPath` + `SecCodeCopySigningInformation`), and a chain counts as official only when `SecStaticCodeCheckValidity` satisfies `anchor apple generic`. `codesign` / `spctl` status messages (`code object is not signed at all`, the ad-hoc unsealed-bundle message, `accepted`) are matched only as `<path>: <message>`, so a file or folder name carrying the message cannot change the outcome, and the entitlements XML is located after the echoed path.
 - **Persistence and Running-Process Audits Verify Apple-Looking Binaries (`SystemAudit.inspectProcessExecutable`):**
