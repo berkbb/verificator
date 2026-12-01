@@ -83,9 +83,15 @@ func readFile(_ path: String) -> Data {
     return data
 }
 
+/// The message a release signature covers; must stay equal to `UpdateSignature.message` in the app.
+func releaseMessage(version: String, file: String) -> Data {
+    let digest = SHA256.hash(data: readFile(file)).map { String(format: "%02x", $0) }.joined()
+    return Data("verificator-update-v1\n\(version)\n\(digest)\n".utf8)
+}
+
 var arguments = CommandLine.arguments.dropFirst()
 guard let command = arguments.popFirst() else {
-    fail("missing command (generate, import, public-key, sign, verify)")
+    fail("missing command (generate, import, public-key, sign, verify, sign-release, verify-release)")
 }
 
 switch (command, Array(arguments)) {
@@ -111,6 +117,23 @@ case ("import", let args) where args.count == 1:
 
 case ("public-key", let args) where args.isEmpty:
     print(publicKeyString(requirePrivateKey()))
+
+case ("sign-release", let args) where args.count == 2:
+    let signature = try requirePrivateKey().signature(for: releaseMessage(version: args[0], file: args[1]))
+    print(signature.base64EncodedString())
+
+case ("verify-release", let args) where args.count == 4:
+    guard
+        let signature = Data(base64Encoded: args[2]),
+        let publicKeyData = Data(base64Encoded: args[3]),
+        let publicKey = try? Curve25519.Signing.PublicKey(rawRepresentation: publicKeyData)
+    else {
+        fail("malformed signature or public key")
+    }
+    guard publicKey.isValidSignature(signature, for: releaseMessage(version: args[0], file: args[1])) else {
+        fail("release signature is NOT valid for \(args[1]) as version \(args[0])")
+    }
+    print("release signature OK")
 
 case ("sign", let args) where args.count == 1:
     let signature = try requirePrivateKey().signature(for: readFile(args[0]))

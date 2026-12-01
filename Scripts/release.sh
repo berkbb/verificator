@@ -1,5 +1,14 @@
 #!/bin/bash
-# Verificator sürümünü bu Mac'te paketler ve GitHub Releases'e yükler.
+# Verificator sürümünü bu Mac'te paketler ve GitHub Releases'e yükler (GitHub Actions kullanılmaz).
+#
+# Kullanım: release.sh [--dry-run] [--draft] [--skip-tests]
+#   --dry-run     Hiçbir şey göndermez; yapılacakları gösterir ve paketler
+#   --draft       GitHub'da taslak sürüm oluşturur (yayımlamak için web arayüzünden onaylanır)
+#   --skip-tests  package.sh testleri atlasın
+#
+# Gerekenler: temiz bir git çalışma kopyası (main dalı, origin ile eşit), gh CLI ile oturum,
+# CHANGELOG.md içinde '## [<sürüm>]' bölümü. Sürüm Support/Info.plist'ten okunur.
+# Var olan bir etiket ya da sürüm asla silinmez ve üzerine yazılmaz; etiket varsa önce sürüm artırılır.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -11,7 +20,7 @@ for arg in "$@"; do
     --dry-run) DRY_RUN=1 ;;
     --draft) DRAFT=1 ;;
     --skip-tests) PACKAGE_ARGS+=(--skip-tests) ;;
-    -h|--help) sed -n '2,6p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "Bilinmeyen seçenek: $arg" >&2; exit 2 ;;
   esac
 done
@@ -31,24 +40,69 @@ NAME="Verificator-$VERSION"
 REPO="$(/usr/libexec/PlistBuddy -c 'Print :VerificatorRepository' Support/Info.plist)"
 echo "▸ Sürüm: $VERSION  (etiket $TAG, depo $REPO)"
 
-"$ROOT/Scripts/package.sh" "${PACKAGE_ARGS[@]+"${PACKAGE_ARGS[@]}"}"
-ASSETS=("dist/$NAME.dmg" "dist/$NAME.dmg.sig" "dist/SHA256SUMS.txt")
-for asset in "${ASSETS[@]}"; do [ -f "$asset" ] || fail "$asset oluşmadı"; done
-
-echo "▸ Etiket: $TAG"
-if git rev-parse "$TAG" >/dev/null 2>&1; then
-  run git tag -d "$TAG"
-  run git push --delete origin "$TAG" 2>/dev/null || true
+# --- Ön denetimler ---------------------------------------------------------
+BRANCH="$(git rev-parse --abbrev-ref HEAD)"
+[ "$BRANCH" = "main" ] || fail "Yayım main dalından yapılır (şu an: $BRANCH)"
+[ -z "$(git status --porcelain)" ] || fail "Çalışma kopyasında commit edilmemiş değişiklikler var"
+git fetch -q origin main
+[ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] || fail "Yerel main ile origin/main aynı değil (önce git push / pull)"
+if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
+  fail "$TAG etiketi zaten var. Önce Scripts/set-version.sh ile sürümü artırın."
 fi
+# Uzak depo sorgusu: 0 = etiket var, 2 = yok; başka bir kod (ağ, yetki) "yok" sayılmaz.
+REMOTE_TAG_STATUS=0
+git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null 2>&1 || REMOTE_TAG_STATUS=$?
+case "$REMOTE_TAG_STATUS" in
+  0) fail "$TAG etiketi uzak depoda zaten var. Önce Scripts/set-version.sh ile sürümü artırın." ;;
+  2) ;;
+  *) fail "Uzak depodaki etiketler okunamadı (git ls-remote: $REMOTE_TAG_STATUS)" ;;
+esac
+
+# Sürüm notları: CHANGELOG.md'deki '## [sürüm]' bölümü. Başlık düz metin olarak karşılaştırılır: sürümdeki "."
+# bir düzenli ifadede her karakterle eşleşir ("1.2.0" araması "1x2y0" başlığını da bulurdu).
+NOTES="$(mktemp "${TMPDIR:-/tmp}/verificator-notes.XXXXXX")"
+trap 'rm -f "$NOTES"' EXIT
+awk -v heading="## [$VERSION]" '
+  index($0, heading) == 1 { found = 1; next }
+  found && /^## \[/ { exit }
+  found { print }
+' CHANGELOG.md > "$NOTES"
+[ -s "$NOTES" ] || fail "CHANGELOG.md içinde '## [$VERSION]' bölümü bulunamadı"
+write_footer() {
+  cat >> "$NOTES" <<'EOF'
+
+---
+**Installation:** open the `.dmg` and drag Verificator into the Applications folder. The app is ad-hoc signed; if macOS blocks it on first launch, allow it in System Settings › Privacy & Security › **Open Anyway**. You can verify the download with `SHA256SUMS.txt`.
+EOF
+}
+write_footer
+# GitHub 125.000 karakterden uzun sürüm metnini reddeder; çok uzun notlar yerine CHANGELOG.md'ye bağlantı verilir.
+if [ "$(wc -c < "$NOTES")" -gt 120000 ]; then
+  echo "▸ Sürüm notları çok uzun; CHANGELOG.md bağlantısı kullanılıyor."
+  cat > "$NOTES" <<EOF
+The full list of changes is in the \`## [$VERSION]\` section of [CHANGELOG.md](https://github.com/$REPO/blob/$TAG/CHANGELOG.md).
+EOF
+  write_footer
+fi
+
+# --- Paketleme ---------------------------------------------------------------
+"$ROOT/Scripts/package.sh" "${PACKAGE_ARGS[@]+"${PACKAGE_ARGS[@]}"}"
+ASSETS=("dist/$NAME.dmg" "dist/$NAME.dmg.sig" "dist/$NAME.dmg.relsig" "dist/SHA256SUMS.txt")
+for asset in "${ASSETS[@]}"; do [ -s "$asset" ] || fail "$asset oluşmadı"; done
+
+# --- Etiket ve GitHub sürümü -------------------------------------------------
+echo "▸ Etiket: $TAG"
 run git tag -a "$TAG" -m "Verificator $VERSION"
 run git push origin "$TAG"
 
-if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
-  echo "▸ Mevcut GitHub sürümü yenileniyor: $TAG"
-  run gh release delete "$TAG" --repo "$REPO" --yes
-fi
-
-RELEASE_ARGS=(release create "$TAG" "${ASSETS[@]}" --repo "$REPO" --title "Verificator $VERSION" --generate-notes --verify-tag)
+RELEASE_ARGS=(release create "$TAG" "${ASSETS[@]}" --repo "$REPO" --title "Verificator $VERSION" --notes-file "$NOTES" --verify-tag)
 [ "$DRAFT" = 1 ] && RELEASE_ARGS+=(--draft)
 echo "▸ GitHub sürümü oluşturuluyor…"
 run gh "${RELEASE_ARGS[@]}"
+
+if [ "$DRY_RUN" = 1 ]; then
+  echo "✓ Deneme bitti; hiçbir şey gönderilmedi. Sürüm notları:"
+  sed 's/^/    /' "$NOTES"
+else
+  echo "✓ Yayımlandı: https://github.com/$REPO/releases/tag/$TAG"
+fi
