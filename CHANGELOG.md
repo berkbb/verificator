@@ -3,6 +3,30 @@
 This file follows the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format and
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+## [1.3.3] — 2026-12-01
+
+### Security
+- **Forged `Authority=` Lines No Longer Produce an Official Signer (`ForensicScanner.parseSignature`, `SignatureInfo.hasOfficialAppleChain`):**
+  - `codesign -dvvv` echoes the scanned path and the signing identifier raw, so a line feed in a folder name or in an ad-hoc signing identifier could inject `Authority=Developer ID Application: …` / `Authority=Apple Root CA` lines and turn an ad-hoc bundle into a "clean, officially signed" one with hook scanning disabled. Signer identity (identifier, team, certificate chain, ad-hoc and hardened-runtime flags, `CDHash`) is now read through `Security.framework` (`SecStaticCodeCreateWithPath` + `SecCodeCopySigningInformation`), and a chain counts as official only when `SecStaticCodeCheckValidity` satisfies `anchor apple generic`. `codesign` / `spctl` status messages (`code object is not signed at all`, the ad-hoc unsealed-bundle message, `accepted`) are matched only as `<path>: <message>`, so a file or folder name carrying the message cannot change the outcome, and the entitlements XML is located after the echoed path.
+- **Persistence and Running-Process Audits Verify Apple-Looking Binaries (`SystemAudit.inspectProcessExecutable`):**
+  - A binary whose embedded certificates name an Apple chain was listed as clean without any verification. Its signature and code pages are now validated in-process against `anchor apple generic` (`ForensicScanner.validateAppleAnchoredExecutable`); a binary patched in place is reported as `tampered` (`findingVerifyFailedTitle`), and a binary that does not itself carry an Apple-anchored signature is handled as non-official (full `codesign --verify` and hook-symbol scan).
+- **In-App Update Requires a Valid Ed25519 Signature (`AppUpdateChecker.downloadAndVerify`):**
+  - A release without a `.sig` asset is refused (`VerifiedDownloadError.missingSignature`, `appUpdateMissingSignature`) instead of silently downgrading to the `SHA256SUMS.txt` check from the same release channel. The success message names only the checks that passed (`VerifiedUpdateResult.successMessageKey`, new `appUpdateVerifiedSignatureOnly`, 1:1 in `tr`, `en`, `ro`).
+- **Copyable Firewall Unblock Command Is Shell-Safe (`ApplicationFirewall.unblockCommand`):**
+  - The path is single-quoted with embedded single quotes escaped, so `$(…)`, backticks, and `$VAR` in a file name can no longer execute when the command is pasted into Terminal.
+- **Redacted Export No Longer Leaks Paths in Raw Tool Output (`BundleAuditReport.redacted`):**
+  - Occurrences of the audited bundle path, its main executable path, and its parent folder inside `rawCodesignOutput`, `rawOtoolOutput`, `rawEntitlementsOutput`, `gatekeeperStatus`, `spctlAssessment`, and finding details are replaced with the same masked path used for `bundlePath`; the redacted firewall command is rebuilt from the masked path.
+
+### Fixed
+- **Stale Cached Report After a Bundle Changed (`AppModel.scan`, `AppModel.runDiffComparison`):**
+  - Cached reports are stored with a `TargetChangeFingerprint` (inode, size, mtime, and ctime of the target, `Contents`, `Info.plist`, `_CodeSignature/CodeResources`, and the direct entries of `Contents/MacOS` and `Contents/Frameworks`) and are served again only while that fingerprint is unchanged.
+- **Watched Folders Missed In-Place Bundle Modification (`WatchedFolderService`):**
+  - Change detection uses the same content fingerprint instead of only the top-level `lstat` mtime and inode, and targets whose audit was cancelled before it ran are queued again on the next poll.
+- **Cancelled Batch, Running-Process, and Persistence Runs Overwrote Their Replacement (`AppModel`):**
+  - Each run carries a generation identifier and its completion block is ignored once a newer run has started.
+
 ## [1.3.2] — 2026-11-28
 
 ### Fixed
