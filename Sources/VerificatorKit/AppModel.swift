@@ -1695,7 +1695,7 @@ public final class AppModel {
             alert.alertStyle = .informational
             alert.messageText = settings.t(.appUpdateAvailableTitle)
             alert.informativeText = settings.t(.appUpdateAvailable, release.version, AppInfo.version)
-            let canVerify = release.downloadURL != nil && (release.signatureURL != nil || release.checksumsURL != nil)
+            let canVerify = release.downloadURL != nil && (release.releaseSignatureURL != nil || release.checksumsURL != nil)
             if canVerify {
                 alert.addButton(withTitle: settings.t(.appUpdateDownloadAndVerify))
                 alert.addButton(withTitle: settings.t(.appUpdateOpenInBrowser))

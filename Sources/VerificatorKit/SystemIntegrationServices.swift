@@ -224,30 +224,24 @@ public final class WatchedFolderService {
 
     /// Collects auditable top-level bundle/container targets in `folders`.
     /// When `includeBaseline` is `false`, returns only newly added or modified entries since the prior snapshot.
+    /// `snapshot` verilmezse dosya sistemi burada okunur; yoklama döngüsü onu ana iş parçacığının dışında hazırlar.
     public func collectChangedTargets(
         in folders: [String],
-        includeBaseline: Bool
+        includeBaseline: Bool,
+        snapshot: FolderSnapshot? = nil
     ) -> [URL] {
         var targets: [URL] = []
         previousEntries.removeAll()
-        let supported = ForensicScanner.supportedBundleExtensions
-            .union(ForensicScanner.supportedContainerExtensions)
+        let snapshot = snapshot ?? Self.snapshot(of: folders)
 
         for folder in folders {
             let isFirstVisit = !initializedFolders.contains(folder)
-            guard let entries = DirectoryEntries.list(
-                at: URL(fileURLWithPath: folder),
-                includeHidden: false
-            ) else { continue }
+            guard let entries = snapshot[folder] else { continue }
             var changedInFolder: [URL] = []
 
             for entry in entries {
-                if entry.name.hasPrefix("._") || entry.isHidden { continue }
                 let entryPath = entry.url.path
-                let ext = entry.url.pathExtension.lowercased()
-                guard supported.contains(ext) else { continue }
-
-                let statInfo = Self.fingerprint(atPath: entryPath)
+                let statInfo = entry.fingerprint
                 let previous = seenEntries[entryPath]
                 if let statInfo {
                     seenEntries[entryPath] = statInfo
@@ -280,7 +274,10 @@ public final class WatchedFolderService {
         onReport: @escaping @MainActor (BundleAuditReport) -> Void
     ) async {
         guard !isScanningNow else { return }
-        let targets = collectChangedTargets(in: folders, includeBaseline: includeBaseline)
+        // Parmak izleri (`stat` / `readdir`) ana iş parçacığını bekletmeden toplanır.
+        let snapshot = await Task.detached(priority: .utility) { Self.snapshot(of: folders) }.value
+        guard !Task.isCancelled, !isScanningNow else { return }
+        let targets = collectChangedTargets(in: folders, includeBaseline: includeBaseline, snapshot: snapshot)
         lastScanDate = Date()
         guard !targets.isEmpty else { return }
 
@@ -323,7 +320,28 @@ public final class WatchedFolderService {
         return result
     }
 
-    private static func fingerprint(atPath path: String) -> FileFingerprint? {
+    /// Klasör yolu → denetlenebilir üst düzey girdiler ve parmak izleri (okunamayan klasör yer almaz).
+    public typealias FolderSnapshot = [String: [(url: URL, fingerprint: FileFingerprint?)]]
+
+    nonisolated static func snapshot(of folders: [String]) -> FolderSnapshot {
+        let supported = ForensicScanner.supportedBundleExtensions
+            .union(ForensicScanner.supportedContainerExtensions)
+        var result: FolderSnapshot = [:]
+        for folder in folders {
+            guard let entries = DirectoryEntries.list(
+                at: URL(fileURLWithPath: folder),
+                includeHidden: false
+            ) else { continue }
+            result[folder] = entries.compactMap { entry in
+                if entry.name.hasPrefix("._") || entry.isHidden { return nil }
+                guard supported.contains(entry.url.pathExtension.lowercased()) else { return nil }
+                return (entry.url, fingerprint(atPath: entry.url.path))
+            }
+        }
+        return result
+    }
+
+    nonisolated private static func fingerprint(atPath path: String) -> FileFingerprint? {
         var st = stat()
         guard lstat(path, &st) == 0 else { return nil }
         return FileFingerprint(

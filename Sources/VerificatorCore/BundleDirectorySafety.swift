@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import CryptoKit
 import Darwin
 import Foundation
 
@@ -95,36 +96,136 @@ public enum DirectoryEntries {
 }
 
 /// Denetlenen hedefin "içeriği değişti mi" parmak izi (rapor önbelleği ve izlenen klasörler için).
-/// Paketin kendi dizin girdisi iç dosyalar yerinde değişince değişmez; bu yüzden `Contents`, `Info.plist`,
-/// `_CodeSignature/CodeResources` ile `MacOS` ve `Frameworks` altındaki doğrudan girdilerin `stat` bilgisi de katılır.
+/// Paketin kendi dizin girdisi iç dosyalar yerinde değişince değişmez; bu yüzden paketin kod taşıyan dizinleri
+/// (`Contents`, `MacOS`, `Frameworks`, `PlugIns`, `XPCServices`, `Helpers`, `Versions/*`, iç içe paketler…) genişlik
+/// öncelikli gezilir ve gezilen her dizinin doğrudan girdilerinin, ayrıca `_CodeSignature/CodeResources` ile
+/// `Resources/Info.plist` dosyalarının `stat` bilgisi katılır.
 /// Yalnızca `stat` / `readdir` kullanır (dosya içeriği okunmaz), bu yüzden sık yoklama için yeterince ucuzdur.
+///
+/// Sınırlar (hedef başına): en çok `maxDepth` dizin düzeyi, `maxDirectories` açılan dizin ve `maxEntries` girdi.
+/// Pahalı olan dizin açmaktır, bu yüzden `Resources` dizinlerinden yalnızca ana paketinki açılır ve en sona bırakılır.
+/// Kaçanlar: kod taşımayan dizinlerin (ör. `Resources/*.lproj`, `Resources/app.asar.unpacked`, iç içe paketlerin
+/// `Resources` dizini, `Contents/Developer`) içinde yerinde değişen dosyalar ile sınırların ötesinde kalan girdiler.
+/// Girdi eklenmesi ya da silinmesi, üst dizin gezilmişse yine yakalanır (dizinin mtime değeri değişir).
 public enum TargetChangeFingerprint {
-    private static let maxChildrenPerDirectory = 256
+    static let maxDepth = 12
+    static let maxDirectories = 256
+    static let maxEntries = 4096
+
+    /// İçine girilen dizin adları; bunların dışında yalnızca iç içe paketlere ve `Versions` altındaki sürümlere girilir.
+    private static let codeDirectoryNames: Set<String> = [
+        "Contents", "MacOS", "Frameworks", "SharedFrameworks", "PlugIns", "XPCServices", "Helpers", "Libraries",
+        "Library", "LoginItems", "LaunchServices", "SystemExtensions", "Extensions", "Versions",
+    ]
+    private static let nestedBundleExtensions: Set<String> = [
+        "app", "framework", "xpc", "appex", "bundle", "plugin", "systemextension", "dext", "kext",
+    ]
 
     public static func compute(atPath path: String) -> String {
-        var parts = [stamp(atPath: path)]
-        var isDir: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: path, isDirectory: &isDir), isDir.boolValue else {
-            return parts[0]
-        }
-        for relative in ["Contents", "Contents/Info.plist", "Contents/_CodeSignature/CodeResources"] {
-            parts.append(stamp(atPath: path + "/" + relative))
-        }
-        // `Contents` düzeni olmayan paketlerde (çerçeveler, sarmalanmış paketler) kök dizinin doğrudan girdileri kullanılır.
-        for relative in ["", "Contents/MacOS", "Contents/Frameworks"] {
-            let directory = relative.isEmpty ? path : path + "/" + relative
-            parts.append(stamp(atPath: directory))
-            for name in (DirectoryEntries.names(atPath: directory) ?? []).prefix(maxChildrenPerDirectory) {
-                parts.append(name + "=" + stamp(atPath: directory + "/" + name))
-            }
-        }
-        return parts.joined(separator: "|")
+        scan(atPath: path).fingerprint
     }
 
-    /// inode, boyut, mtime ve ctime; ctime `utimes` ile geri alınamadığı için mtime sahteciliğini de yakalar.
+    /// Parmak izi ile birlikte kaç dizinin açıldığını ve kaç girdinin `stat` edildiğini döndürür (sınır testleri ve ölçüm için).
+    static func scan(
+        atPath path: String, maxDepth: Int = maxDepth, maxDirectories: Int = maxDirectories, maxEntries: Int = maxEntries
+    ) -> (fingerprint: String, directories: Int, entries: Int) {
+        let rootStamp = stamp(atPath: path)
+        var isDir: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: path, isDirectory: &isDir), isDir.boolValue else {
+            return (rootStamp, 0, 0)
+        }
+        var hasher = SHA256()
+        hasher.update(data: Data(rootStamp.utf8))
+
+        // Göreli yol ve derinlik; ana paketin `Resources` dizini ile onun altındakiler ikinci kuyrukta bekler.
+        var primary: [(relative: String, depth: Int)] = [("", 0)]
+        var deferred: [(relative: String, depth: Int)] = []
+        var primaryIndex = 0, deferredIndex = 0
+        var directories = 0, entries = 0
+
+        while directories < maxDirectories, entries < maxEntries {
+            let current: (relative: String, depth: Int)
+            let isDeferred: Bool
+            if primaryIndex < primary.count {
+                current = primary[primaryIndex]
+                primaryIndex += 1
+                isDeferred = false
+            } else if deferredIndex < deferred.count {
+                current = deferred[deferredIndex]
+                deferredIndex += 1
+                isDeferred = true
+            } else {
+                break
+            }
+            let directory = current.relative.isEmpty ? path : path + "/" + current.relative
+            let prefix = current.relative.isEmpty ? "" : current.relative + "/"
+            let insideVersions = current.relative == "Versions" || current.relative.hasSuffix("/Versions")
+            directories += 1
+            for child in children(ofDirectory: directory) {
+                guard entries < maxEntries else { break }
+                entries += 1
+                hasher.update(data: Data("|\(prefix)\(child.name)=\(child.stamp)".utf8))
+                guard child.isDirectory else { continue }
+                // Açılmayan dizinlerin imza ve bilgi dosyaları doğrudan damgalanır.
+                if child.name == "_CodeSignature" {
+                    hasher.update(data: Data("|\(stamp(atPath: directory + "/_CodeSignature/CodeResources"))".utf8))
+                    entries += 1
+                    continue
+                }
+                if child.name == "Resources" {
+                    hasher.update(data: Data("|\(stamp(atPath: directory + "/Resources/Info.plist"))".utf8))
+                    entries += 1
+                    if !isDeferred, current.depth <= 1 {
+                        deferred.append((prefix + child.name, current.depth + 1))
+                    }
+                    continue
+                }
+                guard current.depth < maxDepth else { continue }
+                let follows = insideVersions || codeDirectoryNames.contains(child.name)
+                    || nestedBundleExtensions.contains((child.name as NSString).pathExtension.lowercased())
+                guard follows else { continue }
+                if isDeferred {
+                    deferred.append((prefix + child.name, current.depth + 1))
+                } else {
+                    primary.append((prefix + child.name, current.depth + 1))
+                }
+            }
+        }
+        return (hasher.finalize().map { String(format: "%02x", $0) }.joined(), directories, entries)
+    }
+
+    /// Dizinin doğrudan girdileri ve `stat` damgaları, ada göre sıralı; simgesel bağlar dizin sayılmaz (içlerine girilmez).
+    /// Damga, açık dizine göreli `fstatat` ile alınır: her girdi için tam yol yeniden çözülmez.
+    private static func children(ofDirectory path: String) -> [(name: String, isDirectory: Bool, stamp: String)] {
+        guard let dir = opendir(path) else { return [] }
+        defer { closedir(dir) }
+        let descriptor = dirfd(dir)
+        var result: [(name: String, isDirectory: Bool, stamp: String)] = []
+        while let entry = readdir(dir) {
+            let name = withUnsafePointer(to: &entry.pointee.d_name) { pointer in
+                pointer.withMemoryRebound(to: CChar.self, capacity: Int(MAXNAMLEN) + 1) { String(cString: $0) }
+            }
+            if name == "." || name == ".." || name.isEmpty { continue }
+            var st = stat()
+            var isDirectory = Int32(entry.pointee.d_type) == DT_DIR
+            if Int32(entry.pointee.d_type) == DT_UNKNOWN {
+                isDirectory = fstatat(descriptor, name, &st, AT_SYMLINK_NOFOLLOW) == 0 && (st.st_mode & S_IFMT) == S_IFDIR
+            }
+            // Simgesel bağ hedefiyle damgalanır; hedefi olmayan bağ kendi bilgisiyle.
+            let found = fstatat(descriptor, name, &st, 0) == 0 || fstatat(descriptor, name, &st, AT_SYMLINK_NOFOLLOW) == 0
+            result.append((name, isDirectory, found ? stamp(st) : "-"))
+        }
+        return result.sorted { $0.name < $1.name }
+    }
+
     private static func stamp(atPath path: String) -> String {
         var st = stat()
         guard stat(path, &st) == 0 || lstat(path, &st) == 0 else { return "-" }
+        return stamp(st)
+    }
+
+    /// inode, boyut, mtime ve ctime; ctime `utimes` ile geri alınamadığı için mtime sahteciliğini de yakalar.
+    private static func stamp(_ st: stat) -> String {
         return "\(st.st_ino):\(st.st_size):\(st.st_mtimespec.tv_sec).\(st.st_mtimespec.tv_nsec):\(st.st_ctimespec.tv_sec).\(st.st_ctimespec.tv_nsec)"
     }
 }

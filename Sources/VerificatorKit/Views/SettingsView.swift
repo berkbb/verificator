@@ -794,7 +794,7 @@ private struct EngineAndUpdateSettingsView: View {
                     .disabled(model.appUpdateState == .checking)
 
                     if case .available(let release) = model.appUpdateState {
-                        if release.downloadURL != nil && (release.signatureURL != nil || release.checksumsURL != nil) {
+                        if release.downloadURL != nil && (release.releaseSignatureURL != nil || release.checksumsURL != nil) {
                             Button(settings.t(.appUpdateDownloadAndVerify)) {
                                 Task { await model.downloadAndVerifyAppUpdate(release: release) }
                             }

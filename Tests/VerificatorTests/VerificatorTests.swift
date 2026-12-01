@@ -653,6 +653,10 @@ struct VerificatorTests {
               "browser_download_url": "https://github.com/\(repo)/releases/download/v9.9.0/Verificator-9.9.0.dmg.sig"
             },
             {
+              "name": "Verificator-9.9.0.dmg.relsig",
+              "browser_download_url": "https://github.com/\(repo)/releases/download/v9.9.0/Verificator-9.9.0.dmg.relsig"
+            },
+            {
               "name": "SHA256SUMS.txt",
               "browser_download_url": "https://github.com/\(repo)/releases/download/v9.9.0/SHA256SUMS.txt"
             }
@@ -664,6 +668,16 @@ struct VerificatorTests {
         #expect(release.version == "9.9.0")
         #expect(release.downloadURL?.lastPathComponent == "Verificator-9.9.0.dmg")
         #expect(release.signatureURL?.lastPathComponent == "Verificator-9.9.0.dmg.sig")
+        #expect(release.releaseSignatureURL?.lastPathComponent == "Verificator-9.9.0.dmg.relsig")
+
+        // Yalnızca eski tür imzayı taşıyan sürümde sürüme bağlı imza adresi yoktur; sürüm metni olmayan etiket reddedilir.
+        let legacyJSON = Data(String(decoding: releaseJSON, as: UTF8.self).replacingOccurrences(of: ".dmg.relsig", with: ".txt").utf8)
+        let legacy = try AppUpdateChecker.parse(legacyJSON, repository: repo)
+        #expect(legacy.signatureURL != nil && legacy.releaseSignatureURL == nil)
+        let hostileTagJSON = Data(String(decoding: releaseJSON, as: UTF8.self).replacingOccurrences(of: "\"tag_name\": \"v9.9.0\"", with: "\"tag_name\": \"v9.9.0 beta\"").utf8)
+        #expect(throws: AppUpdateChecker.CheckError.invalidData) {
+            try AppUpdateChecker.parse(hostileTagJSON, repository: repo)
+        }
         #expect(release.checksumsURL?.lastPathComponent == "SHA256SUMS.txt")
     }
 
@@ -746,16 +760,16 @@ struct VerificatorTests {
         let privateKey = Curve25519.Signing.PrivateKey()
         let publicKeyBase64 = privateKey.publicKey.rawRepresentation.base64EncodedString()
         let payload = Data("verificator-verified-dmg-payload".utf8)
-        let sigBase64 = try privateKey.signature(for: payload).base64EncodedString()
 
         let tempPayload = FileManager.default.temporaryDirectory.appendingPathComponent("mock-update-\(UUID().uuidString).dmg")
         try payload.write(to: tempPayload)
         defer { try? FileManager.default.removeItem(at: tempPayload) }
         let shaHex = try UpdateChecksums.sha256(of: tempPayload)
         let checksumsData = Data("\(shaHex)  Verificator-9.9.0.dmg\n".utf8)
+        let sigBase64 = try privateKey.signature(for: UpdateSignature.message(version: "9.9.0", sha256: shaHex)).base64EncodedString()
 
         let dmgURL = URL(string: "https://github.com/berkbb/verificator-mac-universal/releases/download/v9.9.0/Verificator-9.9.0.dmg")!
-        let sigURL = URL(string: "https://github.com/berkbb/verificator-mac-universal/releases/download/v9.9.0/Verificator-9.9.0.dmg.sig")!
+        let sigURL = URL(string: "https://github.com/berkbb/verificator-mac-universal/releases/download/v9.9.0/Verificator-9.9.0.dmg.relsig")!
         let sumURL = URL(string: "https://github.com/berkbb/verificator-mac-universal/releases/download/v9.9.0/SHA256SUMS.txt")!
 
         let config = URLSessionConfiguration.ephemeral
@@ -773,7 +787,7 @@ struct VerificatorTests {
             return (resp, checksumsData)
         }
 
-        let validRelease = AppRelease(version: "9.9.0", pageURL: dmgURL, downloadURL: dmgURL, signatureURL: sigURL, checksumsURL: sumURL)
+        let validRelease = AppRelease(version: "9.9.0", pageURL: dmgURL, downloadURL: dmgURL, checksumsURL: sumURL, releaseSignatureURL: sigURL)
         let verified = try await AppUpdateChecker.downloadAndVerify(
             release: validRelease,
             destinationDirectory: destDir,
