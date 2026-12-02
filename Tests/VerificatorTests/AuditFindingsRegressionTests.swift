@@ -19,10 +19,7 @@ struct AuditFindingsRegressionTests {
     }
 
     private func makeIsolatedDefaults() -> (suiteName: String, defaults: UserDefaults) {
-        let suiteName = "com.babadogantech.verificator.tests.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suiteName)!
-        defaults.removePersistentDomain(forName: suiteName)
-        return (suiteName, defaults)
+        makeTestDefaults("com.babadogantech.verificator.tests")
     }
 
     /// Apple imzalı `/usr/bin/true` kopyası (imza kopyada da geçerlidir).

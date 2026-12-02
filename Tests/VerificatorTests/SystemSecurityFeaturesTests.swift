@@ -238,8 +238,7 @@ struct SystemSecurityFeaturesTests {
         let dir = try makeTempDir(prefix: "verificator-lsreg")
         defer { try? FileManager.default.removeItem(at: dir) }
 
-        let suiteName = "com.babadogantech.verificator.lsreg-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        let (suiteName, defaults) = makeTestDefaults("com.babadogantech.verificator.lsreg")
         defer { defaults.removePersistentDomain(forName: suiteName) }
 
         // Test bundle itself isn't an `.app`, verify non-.app bundle returns false safely

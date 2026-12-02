@@ -515,8 +515,7 @@ struct VerificatorTests {
     @Test("Shortcut Conflict Detection Covers Custom & Reserved System Shortcuts")
     @MainActor
     func shortcutConflictDetection() {
-        let suiteName = "VerificatorShortcutTest-\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suiteName)!
+        let (suiteName, defaults) = makeTestDefaults("VerificatorShortcutTest")
         defer { defaults.removePersistentDomain(forName: suiteName) }
 
         let settings = AppSettings(defaults: defaults, bundle: .main)
@@ -617,8 +616,7 @@ struct VerificatorTests {
         #expect(decoded.rawEntitlementsOutput == "<plist><dict/></plist>")
 
         for lang in [AppLanguage.tr, .en, .ro] {
-            let suiteName = "VerificatorReportTest-\(lang.rawValue)-\(UUID().uuidString)"
-            let defaults = UserDefaults(suiteName: suiteName)!
+            let (suiteName, defaults) = makeTestDefaults("VerificatorReportTest-\(lang.rawValue)")
             defer { defaults.removePersistentDomain(forName: suiteName) }
 
             let settings = AppSettings(defaults: defaults, bundle: testBundle)
