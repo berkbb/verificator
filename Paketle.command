@@ -1,5 +1,5 @@
 #!/bin/bash
-# Finder'da çift tıklayınca Verificator'ı paketler (.dmg; evrensel).
+# Finder'da çift tıklayınca Verificator'ı paketler (.dmg; arm64).
 cd "$(dirname "$0")" || exit 1
 ./Scripts/package.sh "$@"
 STATUS=$?

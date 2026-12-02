@@ -259,10 +259,10 @@ struct AuditFindingsRegressionTests {
         let sigBase64 = try privateKey.signature(for: UpdateSignature.message(version: "9.9.1", sha256: shaHex)).base64EncodedString()
         let checksumsData = Data("\(shaHex)  Verificator-9.9.1.dmg\n".utf8)
 
-        let dmgURL = URL(string: "https://github.com/berkbb/verificator-mac-universal/releases/download/v9.9.1/Verificator-9.9.1.dmg")!
-        let legacySigURL = URL(string: "https://github.com/berkbb/verificator-mac-universal/releases/download/v9.9.1/Verificator-9.9.1.dmg.sig")!
-        let sigURL = URL(string: "https://github.com/berkbb/verificator-mac-universal/releases/download/v9.9.1/Verificator-9.9.1.dmg.relsig")!
-        let sumURL = URL(string: "https://github.com/berkbb/verificator-mac-universal/releases/download/v9.9.1/SHA256SUMS.txt")!
+        let dmgURL = URL(string: "https://github.com/berkbb/verificator/releases/download/v9.9.1/Verificator-9.9.1.dmg")!
+        let legacySigURL = URL(string: "https://github.com/berkbb/verificator/releases/download/v9.9.1/Verificator-9.9.1.dmg.sig")!
+        let sigURL = URL(string: "https://github.com/berkbb/verificator/releases/download/v9.9.1/Verificator-9.9.1.dmg.relsig")!
+        let sumURL = URL(string: "https://github.com/berkbb/verificator/releases/download/v9.9.1/SHA256SUMS.txt")!
 
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [SignatureMockURLProtocol.self]
@@ -309,7 +309,7 @@ struct AuditFindingsRegressionTests {
         await #expect(throws: AppUpdateChecker.VerifiedDownloadError.missingPublicKey) {
             _ = try await AppUpdateChecker.downloadAndVerify(release: signed, destinationDirectory: destDir, publicKeyOverride: "", session: session)
         }
-        let folderURL = URL(string: "https://github.com/berkbb/verificator-mac-universal/releases/download/v9.9.1/..")!
+        let folderURL = URL(string: "https://github.com/berkbb/verificator/releases/download/v9.9.1/..")!
         #expect(folderURL.lastPathComponent == "..")
         for hostile in [
             AppRelease(version: "9.9.1", pageURL: dmgURL, downloadURL: folderURL, checksumsURL: sumURL, releaseSignatureURL: sigURL),

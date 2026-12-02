@@ -97,7 +97,7 @@
 		</dict>
 	</array>
 	<key>VerificatorRepository</key>
-	<string>berkbb/verificator-mac-universal</string>
+	<string>berkbb/verificator</string>
 	<key>VerificatorUpdatePublicEDKey</key>
 	<string>DgxWB0FymBwRHI8uISu5+UtaRjVOO++VDAFwZCsnI74=</string>
 </dict>

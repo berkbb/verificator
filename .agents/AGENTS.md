@@ -6,7 +6,7 @@
 
 - **Application Name:** `Verificator`
 - **Bundle Identifier:** `com.babadogantech.verificator`
-- **Target Platform:** Native macOS 26+ Universal (Apple Silicon `arm64` + Intel `x86_64`), Swift 6.2 (`StrictConcurrency`, `@MainActor` UI isolation).
+- **Target Platform:** Native macOS 26+ Apple Silicon (`arm64`), Swift 6.2 (`StrictConcurrency`, `@MainActor` UI isolation).
 - **Mission:** Read-only 4-layer macOS application bundle (`.app`) forensic auditor that detects third-party dylib injection, code signature hijacking, Mach-O load-command tampering (`LC_LOAD_DYLIB`, `LC_LOAD_WEAK_DYLIB`), Objective-C runtime method swizzling, and Mach virtual memory patching (`mach_vm_protect`, `mach_vm_write`, `_dyld_get_image_vmaddr_slide`) with **0% false positives** on legitimate Apple, App Store, Developer ID, and local ad-hoc builds.
 
 ## 2. Constitutional Invariants (Non-Negotiable)

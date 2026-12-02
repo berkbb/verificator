@@ -1,8 +1,8 @@
 # Verificator
 
-![Swift](https://img.shields.io/badge/Swift-F05138?logo=swift&logoColor=white) ![macOS 26+](https://img.shields.io/badge/macOS-26%2B-000000?logo=apple&logoColor=white) ![Universal](https://img.shields.io/badge/arch-arm64%20%2B%20x86__64-blue)
+![Swift](https://img.shields.io/badge/Swift-F05138?logo=swift&logoColor=white) ![macOS 26+](https://img.shields.io/badge/macOS-26%2B-000000?logo=apple&logoColor=white) ![Apple Silicon](https://img.shields.io/badge/arch-arm64-blue)
 
-A native macOS 26+ forensic security inspector, built with SwiftUI and Liquid Glass as a universal app (Apple Silicon `arm64` + Intel `x86_64`). It performs read-only 4-layer Mach-O, code signature, installer/disk image, running process, persistence, and dylib injection analysis with **0% false positives** on legitimate Apple, App Store, Developer ID, and local developer builds.
+A native macOS 26+ forensic security inspector, built with SwiftUI and Liquid Glass for Apple Silicon (`arm64`). It performs read-only 4-layer Mach-O, code signature, installer/disk image, running process, persistence, and dylib injection analysis with **0% false positives** on legitimate Apple, App Store, Developer ID, and local developer builds.
 
 <p align="center">
   <img src="docs/screenshots/welcome-dark.png" width="850" alt="Verificator welcome screen in dark mode, showing the master-detail sidebar, bundle selection controls, and the forensic drop zone">
@@ -44,9 +44,9 @@ A native macOS 26+ forensic security inspector, built with SwiftUI and Liquid Gl
 
 ## Installation
 
-**Requires:** macOS 26 (Tahoe) or later. Runs natively on Apple Silicon and Intel Macs.
+**Requires:** macOS 26 (Tahoe) or later on Apple Silicon (`arm64`).
 
-1. Download the latest `Verificator-<version>.dmg` from the [Releases](https://github.com/berkbb/verificator-mac-universal/releases) page.
+1. Download the latest `Verificator-<version>.dmg` from the [Releases](https://github.com/berkbb/verificator/releases) page.
 2. Optionally verify the download with `SHA256SUMS.txt`:
    ```bash
    shasum -a 256 -c SHA256SUMS.txt
@@ -67,13 +67,13 @@ A native macOS 26+ forensic security inspector, built with SwiftUI and Liquid Gl
 
 Double-click in Finder:
 
-- **`Paketle.command`** (package): runs the test suite and produces a universal `build/Verificator.app` plus a `.dmg`, two Ed25519 signatures (`.dmg.sig` and the version-bound `.dmg.relsig`), and a `SHA256SUMS.txt` checksum file under `dist/`.
+- **`Paketle.command`** (package): runs the test suite and produces an Apple Silicon (`arm64`) `build/Verificator.app` plus a `.dmg`, two Ed25519 signatures (`.dmg.sig` and the version-bound `.dmg.relsig`), and a `SHA256SUMS.txt` checksum file under `dist/`.
 - **`Yayimla.command`** (publish): first shows what it will do in dry-run mode. If you confirm, it packages the release and uploads it to GitHub Releases with a `v<version>` tag.
 
 The same tasks from the terminal:
 
 ```bash
-./Scripts/package.sh                  # tests + universal .app + .dmg + .dmg.sig + .dmg.relsig + SHA256SUMS.txt
+./Scripts/package.sh                  # tests + arm64 .app + .dmg + .dmg.sig + .dmg.relsig + SHA256SUMS.txt
 ./Scripts/build_app.sh                # build/Verificator.app only
 ./Scripts/set-version.sh 1.2.1        # bump version (Support/Info.plist + AppInfo fallback)
 ./Scripts/release.sh --dry-run        # rehearse a release without sending anything

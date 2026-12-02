@@ -1,6 +1,6 @@
 # Third-Party Notices
 
-**Verificator** is a native macOS universal (`arm64` + `x86_64`) forensic bundle inspection application developed by **Babadogan Tech and Edu** under the `GPL-3.0-only` license.
+**Verificator** is a native macOS Apple Silicon (`arm64`) forensic bundle inspection application developed by **Babadogan Tech and Edu** under the `GPL-3.0-only` license.
 
 ## System Command-Line Utilities Invoked Out-of-Process
 

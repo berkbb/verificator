@@ -3,7 +3,7 @@
 ## Requirements
 
 - macOS 26 or later
-- Xcode 26 or later (Swift 6.2+). Universal (`arm64` + `x86_64`) builds require full Xcode and the macOS system forensic utilities (`/usr/bin/codesign`, `/usr/sbin/spctl`, `/usr/bin/otool`, `/usr/bin/nm`, `/usr/bin/strings`, `/usr/bin/lipo`, `/usr/sbin/pkgutil`).
+- Xcode 26 or later (Swift 6.2+). Apple Silicon (`arm64`) builds require full Xcode and the macOS system forensic utilities (`/usr/bin/codesign`, `/usr/sbin/spctl`, `/usr/bin/otool`, `/usr/bin/nm`, `/usr/bin/strings`, `/usr/bin/lipo`, `/usr/sbin/pkgutil`).
 
 ## Folder layout
 
@@ -102,5 +102,5 @@ Verificator/
 swift build                      # quick development build
 swift test                       # unit, 1:1 localization parity, and 0% FP forensic calibration tests
 ./Scripts/build_app.sh           # build/Verificator.app
-./Scripts/package.sh             # tests + universal .app + dist/Verificator-<version>.dmg, .dmg.sig, .dmg.relsig, SHA256SUMS.txt
+./Scripts/package.sh             # tests + arm64 .app + dist/Verificator-<version>.dmg, .dmg.sig, .dmg.relsig, SHA256SUMS.txt
 ```

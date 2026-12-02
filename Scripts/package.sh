@@ -10,12 +10,10 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 SKIP_TESTS=0
-UNIVERSAL=1
 for arg in "$@"; do
   case "$arg" in
     --skip-tests) SKIP_TESTS=1 ;;
-    --native-only) UNIVERSAL=0 ;;
-    *) echo "Kullanım: $0 [--skip-tests] [--native-only]" >&2; exit 2 ;;
+    *) echo "Kullanım: $0 [--skip-tests]" >&2; exit 2 ;;
   esac
 done
 
@@ -39,11 +37,9 @@ if [ "$SKIP_TESTS" = 0 ]; then
   (cd "$ROOT" && swift test ${TEST_ARGS[@]+"${TEST_ARGS[@]}"})
 fi
 
-BUILD_ARGS=(release)
-[ "$UNIVERSAL" = 1 ] && BUILD_ARGS+=(--universal)
-"$ROOT/Scripts/build_app.sh" "${BUILD_ARGS[@]}"
+"$ROOT/Scripts/build_app.sh" release
 
-VERIFY_UNIVERSAL="$UNIVERSAL" "$ROOT/Scripts/verify_bundle.sh" "$APP"
+"$ROOT/Scripts/verify_bundle.sh" "$APP"
 
 echo "▸ Dağıtım dosyaları hazırlanıyor: $DIST"
 rm -rf "$DIST"

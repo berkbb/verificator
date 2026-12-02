@@ -2,17 +2,15 @@
 # Verificator.app paketini derler ve oluşturur.
 #
 # Kullanım:
-#   build_app.sh [debug|release] [--universal]
+#   build_app.sh [debug|release]
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 CONFIG="release"
-UNIVERSAL=0
 for arg in "$@"; do
   case "$arg" in
     debug|release) CONFIG="$arg" ;;
-    --universal) UNIVERSAL=1 ;;
-    *) echo "Kullanım: $0 [debug|release] [--universal]" >&2; exit 2 ;;
+    *) echo "Kullanım: $0 [debug|release]" >&2; exit 2 ;;
   esac
 done
 
@@ -26,10 +24,7 @@ if [ ! -f "$ROOT/Resources/AppIcon.icns" ]; then
   swift "$ROOT/Scripts/make_icon.swift" "$ROOT"
 fi
 
-BUILD_ARGS=(-c "$CONFIG" --package-path "$ROOT")
-if [ "$UNIVERSAL" = 1 ]; then
-  BUILD_ARGS+=(--arch arm64 --arch x86_64)
-fi
+BUILD_ARGS=(-c "$CONFIG" --arch arm64 --package-path "$ROOT")
 if [ "${SWIFTPM_DISABLE_SANDBOX:-0}" = 1 ]; then
   BUILD_ARGS+=(--disable-sandbox)
 fi
@@ -37,7 +32,7 @@ if [ -n "${SWIFTPM_SCRATCH_PATH:-}" ]; then
   BUILD_ARGS+=(--scratch-path "$SWIFTPM_SCRATCH_PATH")
 fi
 
-echo "▸ Verificator derleniyor ($CONFIG$([ "$UNIVERSAL" = 1 ] && echo ", universal"))…"
+echo "▸ Verificator derleniyor ($CONFIG, arm64)…"
 swift build "${BUILD_ARGS[@]}"
 BIN_DIR="$(swift build "${BUILD_ARGS[@]}" --show-bin-path)"
 

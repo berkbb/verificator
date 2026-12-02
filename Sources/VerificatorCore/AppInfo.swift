@@ -4,7 +4,7 @@ import Foundation
 public enum AppInfo {
     public static let fallbackVersion = "1.3.3"
     public static let fallbackBuild = "14"
-    public static let fallbackRepository = "berkbb/verificator-mac-universal"
+    public static let fallbackRepository = "berkbb/verificator"
 
     private static let resolvedPlist: [String: String]? = {
         let fm = FileManager.default
@@ -75,5 +75,5 @@ public enum AppInfo {
 
 public enum AppLinks {
     public static let website = URL(string: "https://github.com/berkbb")!
-    public static let repository = URL(string: "https://github.com/berkbb/verificator-mac-universal")!
+    public static let repository = URL(string: "https://github.com/berkbb/verificator")!
 }

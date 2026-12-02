@@ -768,9 +768,9 @@ struct VerificatorTests {
         let checksumsData = Data("\(shaHex)  Verificator-9.9.0.dmg\n".utf8)
         let sigBase64 = try privateKey.signature(for: UpdateSignature.message(version: "9.9.0", sha256: shaHex)).base64EncodedString()
 
-        let dmgURL = URL(string: "https://github.com/berkbb/verificator-mac-universal/releases/download/v9.9.0/Verificator-9.9.0.dmg")!
-        let sigURL = URL(string: "https://github.com/berkbb/verificator-mac-universal/releases/download/v9.9.0/Verificator-9.9.0.dmg.relsig")!
-        let sumURL = URL(string: "https://github.com/berkbb/verificator-mac-universal/releases/download/v9.9.0/SHA256SUMS.txt")!
+        let dmgURL = URL(string: "https://github.com/berkbb/verificator/releases/download/v9.9.0/Verificator-9.9.0.dmg")!
+        let sigURL = URL(string: "https://github.com/berkbb/verificator/releases/download/v9.9.0/Verificator-9.9.0.dmg.relsig")!
+        let sumURL = URL(string: "https://github.com/berkbb/verificator/releases/download/v9.9.0/SHA256SUMS.txt")!
 
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [MockUpdateURLProtocol.self]

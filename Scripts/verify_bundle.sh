@@ -28,13 +28,11 @@ for lang in tr en ro; do
   done
 done
 
-if [ "${VERIFY_UNIVERSAL:-0}" = "1" ]; then
-  for bin in "$MACOS/Verificator" "$MACOS/verificator-cli"; do
-    [ -x "$bin" ] || continue
-    ARCHS="$(lipo -archs "$bin")"
-    [[ "$ARCHS" == *arm64* && "$ARCHS" == *x86_64* ]] || fail "$bin evrensel değil ($ARCHS)"
-  done
-fi
+for bin in "$MACOS/Verificator" "$MACOS/verificator-cli"; do
+  [ -x "$bin" ] || continue
+  ARCHS="$(lipo -archs "$bin")"
+  [ "$ARCHS" = "arm64" ] || fail "$bin arm64 değil ($ARCHS)"
+done
 
 codesign --verify --deep --strict "$APP" || fail "Kod imzası doğrulaması başarısız"
 echo "✓ Paket doğrulandı: $APP"
