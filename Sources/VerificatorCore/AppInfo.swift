@@ -2,8 +2,8 @@
 import Foundation
 
 public enum AppInfo {
-    public static let fallbackVersion = "1.3.3"
-    public static let fallbackBuild = "14"
+    public static let fallbackVersion = "1.4.0"
+    public static let fallbackBuild = "15"
     public static let fallbackRepository = "berkbb/verificator"
 
     private static let resolvedPlist: [String: String]? = {

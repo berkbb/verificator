@@ -5,6 +5,13 @@ This file follows the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) f
 
 ## [Unreleased]
 
+## [1.4.0] — 2026-12-02
+
+### Changed
+
+- **Apple Silicon (`arm64`) only:** Dropped Intel (`x86_64`) universal builds; `Scripts/build_app.sh`, `Scripts/package.sh`, and `Scripts/verify_bundle.sh` now target and verify `arm64`-only binaries.
+- **Repository renamed to `berkbb/verificator`:** Updated `VerificatorRepository` in `Support/Info.plist`, `AppInfo`, `AboutView`, `InternetAccessPolicy.plist`, tests, and documentation from `berkbb/verificator-mac-universal` to `berkbb/verificator`.
+
 ## [1.3.3] — 2026-12-01
 
 ### Security
