@@ -27,6 +27,8 @@ echo "▸ Sürüm: $VERSION (yapı $BUILD)"
 
 if [ "$SKIP_TESTS" = 0 ]; then
   echo "▸ Testler çalıştırılıyor…"
+  PREFS_BEFORE="$(mktemp -t verificator-prefs)"
+  "$ROOT/Scripts/dev/test-preferences.sh" snapshot "$PREFS_BEFORE"
   TEST_ARGS=()
   if [ "${SWIFTPM_DISABLE_SANDBOX:-0}" = 1 ]; then
     TEST_ARGS+=(--disable-sandbox)
@@ -35,6 +37,8 @@ if [ "$SKIP_TESTS" = 0 ]; then
     TEST_ARGS+=(--scratch-path "$SWIFTPM_SCRATCH_PATH")
   fi
   (cd "$ROOT" && swift test ${TEST_ARGS[@]+"${TEST_ARGS[@]}"})
+  "$ROOT/Scripts/dev/test-preferences.sh" check "$PREFS_BEFORE"
+  rm -f "$PREFS_BEFORE"
 fi
 
 "$ROOT/Scripts/build_app.sh" release

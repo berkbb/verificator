@@ -300,7 +300,7 @@ struct Group1And2Tests {
     @MainActor
     func managedConfigurationAndSettingsTransferRoundTrip() throws {
         let (suiteName, defaults) = makeIsolatedDefaults()
-        defer { UserDefaults.standard.removePersistentDomain(forName: suiteName) }
+        defer { defaults.removePersistentDomain(forName: suiteName) }
 
         let root = try makeTempDirectory(prefix: "verificator-transfer")
         defer { try? FileManager.default.removeItem(at: root) }
@@ -637,7 +637,7 @@ struct Group1And2Tests {
 
         // Verify AppModel URL route `verificator://posture` switches workspace mode cleanly
         let (suiteName, defaults) = makeIsolatedDefaults()
-        defer { UserDefaults.standard.removePersistentDomain(forName: suiteName) }
+        defer { defaults.removePersistentDomain(forName: suiteName) }
         let storeURL = root.appendingPathComponent("history.json")
         let model = AppModel(settings: AppSettings(defaults: defaults), signatureStore: SignatureTrackerStore(fileURL: storeURL))
         model.handleIncomingURL(URL(string: "verificator://posture")!)

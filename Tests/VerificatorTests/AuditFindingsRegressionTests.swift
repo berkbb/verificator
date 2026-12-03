@@ -422,7 +422,7 @@ struct AuditFindingsRegressionTests {
         let root = try makeTempDirectory(prefix: "verificator-f5")
         defer { try? FileManager.default.removeItem(at: root) }
         let (suiteName, defaults) = makeIsolatedDefaults()
-        defer { UserDefaults.standard.removePersistentDomain(forName: suiteName) }
+        defer { defaults.removePersistentDomain(forName: suiteName) }
         let model = AppModel(
             settings: AppSettings(defaults: defaults),
             signatureStore: SignatureTrackerStore(fileURL: root.appendingPathComponent("history.json"))
@@ -491,7 +491,7 @@ struct AuditFindingsRegressionTests {
         let root = try makeTempDirectory(prefix: "verificator-deep")
         defer { try? FileManager.default.removeItem(at: root) }
         let (suiteName, defaults) = makeIsolatedDefaults()
-        defer { UserDefaults.standard.removePersistentDomain(forName: suiteName) }
+        defer { defaults.removePersistentDomain(forName: suiteName) }
         let model = AppModel(
             settings: AppSettings(defaults: defaults),
             signatureStore: SignatureTrackerStore(fileURL: root.appendingPathComponent("history.json"))
@@ -548,7 +548,7 @@ struct AuditFindingsRegressionTests {
         let root = try makeTempDirectory(prefix: "verificator-f7")
         defer { try? FileManager.default.removeItem(at: root) }
         let (suiteName, defaults) = makeIsolatedDefaults()
-        defer { UserDefaults.standard.removePersistentDomain(forName: suiteName) }
+        defer { defaults.removePersistentDomain(forName: suiteName) }
         let model = AppModel(
             settings: AppSettings(defaults: defaults),
             signatureStore: SignatureTrackerStore(fileURL: root.appendingPathComponent("history.json"))
