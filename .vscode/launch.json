@@ -19,6 +19,26 @@
             "target": "Verificator",
             "configuration": "release",
             "preLaunchTask": "swift: Build Release Verificator"
+        },
+        {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:verificator}",
+            "name": "Debug verificator-cli",
+            "target": "verificator-cli",
+            "configuration": "debug",
+            "preLaunchTask": "swift: Build Debug verificator-cli"
+        },
+        {
+            "type": "swift",
+            "request": "launch",
+            "args": [],
+            "cwd": "${workspaceFolder:verificator}",
+            "name": "Release verificator-cli",
+            "target": "verificator-cli",
+            "configuration": "release",
+            "preLaunchTask": "swift: Build Release verificator-cli"
         }
     ]
 }
