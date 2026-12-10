@@ -1,6 +1,6 @@
 # Verificator
 
-![Swift](https://img.shields.io/badge/Swift-F05138?logo=swift&logoColor=white) ![macOS 26+](https://img.shields.io/badge/macOS-26%2B-000000?logo=apple&logoColor=white) ![Apple Silicon](https://img.shields.io/badge/arch-arm64-blue)
+![Swift](https://img.shields.io/badge/Swift-F05138?logo=swift&logoColor=white) ![macOS 26+](https://img.shields.io/badge/macOS-26%2B-000000?logo=apple&logoColor=white) ![Apple Silicon](https://img.shields.io/badge/arch-arm64-blue) [![License: GPL-3.0-only](https://img.shields.io/badge/License-GPL--3.0--only-blue.svg)](LICENSE)
 
 A native macOS 26+ forensic security inspector, built with SwiftUI and Liquid Glass for Apple Silicon (`arm64`). It performs read-only 4-layer Mach-O, code signature, installer/disk image, running process, persistence, and dylib injection analysis with **0% false positives** on legitimate Apple, App Store, Developer ID, and local developer builds.
 
