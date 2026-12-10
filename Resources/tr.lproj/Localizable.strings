@@ -646,3 +646,15 @@
 "runningOpenFilesTruncated" = "Liste %1$ld dosyada kesildi.";
 "runningOpenFilesDenied" = "Okunamıyor: süreç başka bir kullanıcıya ait.";
 "runningOpenFilesUnreadable" = "Okunamıyor: süreç sonlanmış ya da sorgulanamadı.";
+"sectionDylibHijack" = "Dylib Yükleme Yolu Açıklığı";
+"dylibHijackGroupCount" = "Ana çalıştırılabilir dosyadaki açık yükleme yolları: %1$ld";
+"dylibHijackInfoNote" = "Yalnızca bilgilendirme amaçlıdır: hükmü etkilemez. Meşru uygulamalar da bu tür yükleme yollarıyla dağıtılır; kütüphane doğrulaması, kod mührü ve paket koruması bunlardan kimin yararlanabileceğini sınırlar. Yalnızca ana çalıştırılabilir dosya incelenir.";
+"dylibHijackKindWeakMissing" = "Eksik Zayıf Kütüphane";
+"dylibHijackKindRpathOrder" = "@rpath Arama Sırası";
+"dylibHijackLoadPathLabel" = "Yükleme yolu";
+"dylibHijackPlantPathLabel" = "Buraya yerleştirilen bir dosya önce yüklenir";
+"dylibHijackResolvedPathLabel" = "Bugün çözümlendiği yer";
+"fieldAppStoreReceipt" = "Mac App Store Makbuzu";
+"appStoreReceiptWellFormed" = "Mevcut ve biçimi düzgün (PKCS#7 kapsayıcısı, %1$ld bayt; kriptografik olarak doğrulanmadı)";
+"appStoreReceiptMalformed" = "Mevcut, ancak PKCS#7 kapsayıcısı biçiminde değil (%1$ld bayt)";
+"appStoreReceiptAbsent" = "Mevcut değil (Mac App Store dışından edinilen uygulamalar için olağandır)";

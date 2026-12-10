@@ -118,6 +118,23 @@ private func printHumanReport(
             print("  - [\(level)] \(title) (\(risk.entitlementKey))")
         }
     }
+    if !report.dylibHijackExposures.isEmpty {
+        print("\(strings.string(.sectionDylibHijack, language: lang)) (\(strings.string(.entitlementRiskInfo, language: lang))): \(report.dylibHijackExposures.count)")
+        for exposure in report.dylibHijackExposures {
+            let kindKey: LKey = exposure.kind == .weakMissing ? .dylibHijackKindWeakMissing : .dylibHijackKindRpathOrder
+            print("  - [\(strings.string(kindKey, language: lang))] \(OpenSafety.visibleName(exposure.loadPath))")
+            print("      \(strings.string(.dylibHijackPlantPathLabel, language: lang)): \(OpenSafety.visibleName(exposure.hijackPath))")
+            if let resolved = exposure.resolvedPath {
+                print("      \(strings.string(.dylibHijackResolvedPathLabel, language: lang)): \(OpenSafety.visibleName(resolved))")
+            }
+        }
+    }
+    if let receipt = report.appStoreReceipt {
+        let receiptText = !receipt.exists
+            ? strings.string(.appStoreReceiptAbsent, language: lang)
+            : strings.format(receipt.looksLikePKCS7 ? .appStoreReceiptWellFormed : .appStoreReceiptMalformed, language: lang, Int(receipt.byteSize))
+        print("MAS Receipt:   \(receiptText)")
+    }
     if let spctl = report.spctlAssessment {
         print("Gatekeeper:    \(spctl)")
     }

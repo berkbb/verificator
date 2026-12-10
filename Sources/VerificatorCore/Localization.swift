@@ -324,4 +324,10 @@ public enum LKey: String, CaseIterable, Sendable, Codable {
     case runningEventTapSystemWide, runningEventTapTargetPid, runningEventTapKeyboard, runningEventTapNoKeyboard
     case runningOpenFilesShow, runningOpenFilesHide, runningOpenFilesSection, runningOpenFilesNone
     case runningOpenFilesTruncated, runningOpenFilesDenied, runningOpenFilesUnreadable
+
+    // Tekil denetim — dylib yükleme yolu açıklığı ve Mac App Store makbuzu (yalnızca bilgi amaçlı)
+    case sectionDylibHijack, dylibHijackGroupCount, dylibHijackInfoNote
+    case dylibHijackKindWeakMissing, dylibHijackKindRpathOrder
+    case dylibHijackLoadPathLabel, dylibHijackPlantPathLabel, dylibHijackResolvedPathLabel
+    case fieldAppStoreReceipt, appStoreReceiptWellFormed, appStoreReceiptMalformed, appStoreReceiptAbsent
 }

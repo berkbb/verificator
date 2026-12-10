@@ -389,6 +389,45 @@ public enum ForensicScanner {
         }
     }
 
+    /// Ana imaj `MH_EXECUTE` mi; dylib/bundle imajlarında `@executable_path` bilinemez.
+    internal static func isMachOExecutable(at url: URL) -> Bool {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return false }
+        defer { try? handle.close() }
+        func word(at offset: UInt64, bigEndian: Bool) -> UInt32? {
+            guard (try? handle.seek(toOffset: offset)) != nil,
+                  let data = try? handle.read(upToCount: 4), data.count == 4 else { return nil }
+            let raw = data.withUnsafeBytes { $0.loadUnaligned(as: UInt32.self) }
+            return bigEndian ? raw.bigEndian : raw.littleEndian
+        }
+        guard let magic = word(at: 0, bigEndian: true) else { return false }
+        var sliceOffset: UInt64 = 0
+        // Evrensel dosyada ilk dilimin türü yeterlidir; `fat_arch(_64)` içinde ofset 16. bayttadır.
+        if magic == 0xCAFEBABE {
+            guard let offset = word(at: 16, bigEndian: true) else { return false }
+            sliceOffset = UInt64(offset)
+        } else if magic == 0xCAFEBABF {
+            guard let high = word(at: 16, bigEndian: true), let low = word(at: 20, bigEndian: true) else { return false }
+            sliceOffset = UInt64(high) << 32 | UInt64(low)
+        }
+        guard let sliceMagic = word(at: sliceOffset, bigEndian: true) else { return false }
+        let isBigEndian: Bool
+        switch sliceMagic {
+        case 0xFEEDFACE, 0xFEEDFACF: isBigEndian = true
+        case 0xCEFAEDFE, 0xCFFAEDFE: isBigEndian = false
+        default: return false
+        }
+        return word(at: sliceOffset + 12, bigEndian: isBigEndian) == UInt32(MH_EXECUTE)
+    }
+
+    // Yalnızca bilgilendirme: bulgu üretmez, hükmü değiştirmez.
+    private static func mainExecutableHijackExposures(
+        at execURL: URL,
+        cancellation: ScanCancellationToken?
+    ) -> [DylibHijackExposure] {
+        guard cancellation?.isCancelled != true, isMachOExecutable(at: execURL) else { return [] }
+        return DylibHijackAnalyzer.exposures(forImageAt: execURL, mainExecutableURL: execURL, cancellation: cancellation)
+    }
+
     internal static func parseEntitlements(
         for targetPath: String,
         cancellation: ScanCancellationToken? = nil
@@ -1298,6 +1337,8 @@ public enum ForensicScanner {
             : (urls: [URL](), rawPaths: [String]())
         let rpathURLs = rpathResult.urls
         let rawRpaths = rpathResult.rawPaths
+        let hijackExposures = hasExec ? mainExecutableHijackExposures(at: layout.execURL, cancellation: cancellation) : []
+        let receiptInfo = targetKind == .appBundle ? AppStoreReceiptInfo.inspect(bundleAt: url) : nil
 
         var rawLoadPaths: [String] = []
         var seenPaths: Set<String> = []
@@ -1592,7 +1633,9 @@ public enum ForensicScanner {
             deceptiveNames: crossTarget.deceptiveNames,
             firewallAppState: crossTarget.firewallAppState,
             internetAccessPolicy: crossTarget.internetAccessPolicy,
-            volumeEncryption: crossTarget.volumeEncryption
+            volumeEncryption: crossTarget.volumeEncryption,
+            dylibHijackExposures: hijackExposures,
+            appStoreReceipt: receiptInfo
         )
     }
 
@@ -1992,6 +2035,7 @@ public enum ForensicScanner {
         let rawRpaths = cancellation?.isCancelled != true
             ? extractRpaths(for: path, execDir: url.deletingLastPathComponent(), cancellation: cancellation).rawPaths
             : []
+        let hijackExposures = mainExecutableHijackExposures(at: url, cancellation: cancellation)
         onProgress?(0.75)
 
         var rawLoadPaths: [String] = []
@@ -2189,7 +2233,8 @@ public enum ForensicScanner {
             deceptiveNames: crossTarget.deceptiveNames,
             firewallAppState: crossTarget.firewallAppState,
             internetAccessPolicy: crossTarget.internetAccessPolicy,
-            volumeEncryption: crossTarget.volumeEncryption
+            volumeEncryption: crossTarget.volumeEncryption,
+            dylibHijackExposures: hijackExposures
         )
     }
 

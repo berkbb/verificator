@@ -277,6 +277,10 @@ public struct BundleAuditReport: Sendable, Equatable, Codable {
     public let firewallAppState: FirewallAppState?
     public let internetAccessPolicy: InternetAccessPolicy?
     public let volumeEncryption: VolumeEncryptionInfo?
+    /// Yalnızca ana çalıştırılabilir dosya; bilgilendirme amaçlıdır, hükmü etkilemez.
+    public let dylibHijackExposures: [DylibHijackExposure]
+    /// `nil` = incelenmedi (uygulama paketi değil).
+    public let appStoreReceipt: AppStoreReceiptInfo?
 
     public var entitlementRisks: [EntitlementRiskItem] {
         EntitlementAnalyzer.analyze(entitlements, rawEntitlementsOutput: rawEntitlementsOutput)
@@ -321,7 +325,9 @@ public struct BundleAuditReport: Sendable, Equatable, Codable {
         deceptiveNames: [String] = [],
         firewallAppState: FirewallAppState? = nil,
         internetAccessPolicy: InternetAccessPolicy? = nil,
-        volumeEncryption: VolumeEncryptionInfo? = nil
+        volumeEncryption: VolumeEncryptionInfo? = nil,
+        dylibHijackExposures: [DylibHijackExposure] = [],
+        appStoreReceipt: AppStoreReceiptInfo? = nil
     ) {
         self.targetKind = targetKind
         self.bundlePath = bundlePath
@@ -362,6 +368,8 @@ public struct BundleAuditReport: Sendable, Equatable, Codable {
         self.firewallAppState = firewallAppState
         self.internetAccessPolicy = internetAccessPolicy
         self.volumeEncryption = volumeEncryption
+        self.dylibHijackExposures = dylibHijackExposures
+        self.appStoreReceipt = appStoreReceipt
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -404,6 +412,8 @@ public struct BundleAuditReport: Sendable, Equatable, Codable {
         case firewallAppState
         case internetAccessPolicy
         case volumeEncryption
+        case dylibHijackExposures
+        case appStoreReceipt
     }
 
     public init(from decoder: Decoder) throws {
@@ -450,6 +460,8 @@ public struct BundleAuditReport: Sendable, Equatable, Codable {
         self.firewallAppState = try container.decodeIfPresent(FirewallAppState.self, forKey: .firewallAppState)
         self.internetAccessPolicy = try container.decodeIfPresent(InternetAccessPolicy.self, forKey: .internetAccessPolicy)
         self.volumeEncryption = try container.decodeIfPresent(VolumeEncryptionInfo.self, forKey: .volumeEncryption)
+        self.dylibHijackExposures = try container.decodeIfPresent([DylibHijackExposure].self, forKey: .dylibHijackExposures) ?? []
+        self.appStoreReceipt = try container.decodeIfPresent(AppStoreReceiptInfo.self, forKey: .appStoreReceipt)
     }
 
     public func jsonData(prettyPrinted: Bool = true) throws -> Data {
@@ -502,7 +514,9 @@ public struct BundleAuditReport: Sendable, Equatable, Codable {
             deceptiveNames: deceptiveNames,
             firewallAppState: firewallAppState,
             internetAccessPolicy: internetAccessPolicy,
-            volumeEncryption: volumeEncryption
+            volumeEncryption: volumeEncryption,
+            dylibHijackExposures: dylibHijackExposures,
+            appStoreReceipt: appStoreReceipt
         )
     }
 
@@ -604,7 +618,25 @@ public struct BundleAuditReport: Sendable, Equatable, Codable {
             deceptiveNames: deceptiveNames.map { masker.redact(text: $0) },
             firewallAppState: maskedFirewall,
             internetAccessPolicy: internetAccessPolicy,
-            volumeEncryption: volumeEncryption
+            volumeEncryption: volumeEncryption,
+            dylibHijackExposures: dylibHijackExposures.map {
+                DylibHijackExposure(
+                    kind: $0.kind,
+                    loadPath: masker.maskPath($0.loadPath),
+                    isWeak: $0.isWeak,
+                    candidatePaths: $0.candidatePaths.map { masker.maskPath($0) },
+                    hijackPath: masker.maskPath($0.hijackPath),
+                    resolvedPath: $0.resolvedPath.map { masker.maskPath($0) }
+                )
+            },
+            appStoreReceipt: appStoreReceipt.map {
+                AppStoreReceiptInfo(
+                    receiptPath: masker.maskPath($0.receiptPath),
+                    exists: $0.exists,
+                    byteSize: $0.byteSize,
+                    looksLikePKCS7: $0.looksLikePKCS7
+                )
+            }
         )
     }
 }

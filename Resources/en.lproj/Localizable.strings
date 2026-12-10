@@ -646,3 +646,15 @@
 "runningOpenFilesTruncated" = "List truncated at %1$ld files.";
 "runningOpenFilesDenied" = "Not readable: the process belongs to another user.";
 "runningOpenFilesUnreadable" = "Not readable: the process has exited or could not be queried.";
+"sectionDylibHijack" = "Dylib Load-Path Exposure";
+"dylibHijackGroupCount" = "Exposed load paths in the main executable: %1$ld";
+"dylibHijackInfoNote" = "Informational only: this does not affect the verdict. Legitimate apps ship with such load paths, and library validation, the code seal, and bundle protection limit who can actually exploit them. Only the main executable is analysed.";
+"dylibHijackKindWeakMissing" = "Missing Weak Library";
+"dylibHijackKindRpathOrder" = "@rpath Search Order";
+"dylibHijackLoadPathLabel" = "Load path";
+"dylibHijackPlantPathLabel" = "A file placed here would be loaded first";
+"dylibHijackResolvedPathLabel" = "Resolves today to";
+"fieldAppStoreReceipt" = "Mac App Store Receipt";
+"appStoreReceiptWellFormed" = "Present and well-formed (PKCS#7 container, %1$ld bytes; not cryptographically verified)";
+"appStoreReceiptMalformed" = "Present, but not shaped like a PKCS#7 container (%1$ld bytes)";
+"appStoreReceiptAbsent" = "Not present (normal for apps obtained outside the Mac App Store)";

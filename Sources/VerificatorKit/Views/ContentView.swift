@@ -59,6 +59,7 @@ struct ContentView: View {
     @State private var batchFilter: BatchFilter = .all
     @State private var aiCopiedFeedback = false
     @State private var rawCopiedTag: String?
+    @State private var expandedHijackBundlePath: String?
 
     var body: some View {
         @Bindable var model = model
@@ -1327,6 +1328,9 @@ struct ContentView: View {
                         }
                         infoRow(settings.t(.fieldCdhash), report.cdHash, monospaced: true)
                         infoRow(settings.t(.fieldGatekeeper), report.gatekeeperStatus, monospaced: true)
+                        if let receipt = report.appStoreReceipt {
+                            infoRow(settings.t(.fieldAppStoreReceipt), appStoreReceiptText(receipt))
+                        }
                         if let fw = report.firewallAppState {
                             let fwKey: LKey = fw.isBlocked ? .firewallAppBlocked : (fw.ruleStatus == .permitted ? .firewallAppPermitted : .firewallAppUnknown)
                             infoRow(
@@ -1412,6 +1416,59 @@ struct ContentView: View {
                 }
                 .padding(.top, 6)
             }
+
+            if !report.dylibHijackExposures.isEmpty {
+                dylibHijackSection(for: report)
+            }
+        }
+    }
+
+    private func appStoreReceiptText(_ receipt: AppStoreReceiptInfo) -> String {
+        guard receipt.exists else { return settings.t(.appStoreReceiptAbsent) }
+        return settings.t(receipt.looksLikePKCS7 ? .appStoreReceiptWellFormed : .appStoreReceiptMalformed, Int(receipt.byteSize))
+    }
+
+    private func dylibHijackSection(for report: BundleAuditReport) -> some View {
+        let isExpanded = Binding(
+            get: { expandedHijackBundlePath == report.bundlePath },
+            set: { expandedHijackBundlePath = $0 ? report.bundlePath : nil }
+        )
+        return GroupBox(label: Label(settings.t(.sectionDylibHijack), systemImage: "arrow.triangle.branch").font(.headline)) {
+            VStack(alignment: .leading, spacing: 10) {
+                DisclosureGroup(isExpanded: isExpanded) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        ForEach(Array(report.dylibHijackExposures.enumerated()), id: \.offset) { _, exposure in
+                            HStack(alignment: .top, spacing: 10) {
+                                Text(settings.t(exposure.kind == .weakMissing ? .dylibHijackKindWeakMissing : .dylibHijackKindRpathOrder))
+                                    .font(.caption2.bold())
+                                    .foregroundStyle(.blue)
+                                    .padding(.horizontal, 7)
+                                    .padding(.vertical, 3)
+                                    .background(Color.blue.opacity(0.14), in: Capsule())
+
+                                VStack(alignment: .leading, spacing: 6) {
+                                    infoRow(settings.t(.dylibHijackLoadPathLabel), OpenSafety.visibleName(exposure.loadPath), monospaced: true)
+                                    infoRow(settings.t(.dylibHijackPlantPathLabel), OpenSafety.visibleName(exposure.hijackPath), monospaced: true)
+                                    if let resolved = exposure.resolvedPath {
+                                        infoRow(settings.t(.dylibHijackResolvedPathLabel), OpenSafety.visibleName(resolved), monospaced: true)
+                                    }
+                                }
+                            }
+                            .padding(8)
+                            .background(Color.blue.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
+                        }
+                    }
+                    .padding(.top, 6)
+                } label: {
+                    Text(settings.t(.dylibHijackGroupCount, report.dylibHijackExposures.count))
+                        .font(.subheadline.bold())
+                }
+
+                Text(settings.t(.dylibHijackInfoNote))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.top, 6)
         }
     }
 

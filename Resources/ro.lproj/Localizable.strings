@@ -646,3 +646,15 @@
 "runningOpenFilesTruncated" = "Listă trunchiată la %1$ld fișiere.";
 "runningOpenFilesDenied" = "Nu pot fi citite: procesul aparține altui utilizator.";
 "runningOpenFilesUnreadable" = "Nu pot fi citite: procesul s-a încheiat sau nu a putut fi interogat.";
+"sectionDylibHijack" = "Expunerea Căilor de Încărcare Dylib";
+"dylibHijackGroupCount" = "Căi de încărcare expuse în executabilul principal: %1$ld";
+"dylibHijackInfoNote" = "Doar informativ: nu influențează verdictul. Și aplicațiile legitime sunt livrate cu astfel de căi de încărcare, iar validarea bibliotecilor, sigiliul codului și protecția pachetului limitează cine le poate exploata efectiv. Este analizat doar executabilul principal.";
+"dylibHijackKindWeakMissing" = "Bibliotecă Slabă Lipsă";
+"dylibHijackKindRpathOrder" = "Ordinea de Căutare @rpath";
+"dylibHijackLoadPathLabel" = "Cale de încărcare";
+"dylibHijackPlantPathLabel" = "Un fișier plasat aici ar fi încărcat primul";
+"dylibHijackResolvedPathLabel" = "Se rezolvă astăzi la";
+"fieldAppStoreReceipt" = "Chitanță Mac App Store";
+"appStoreReceiptWellFormed" = "Prezentă și bine formată (container PKCS#7, %1$ld octeți; neverificată criptografic)";
+"appStoreReceiptMalformed" = "Prezentă, dar nu are forma unui container PKCS#7 (%1$ld octeți)";
+"appStoreReceiptAbsent" = "Absentă (normal pentru aplicațiile obținute din afara Mac App Store)";

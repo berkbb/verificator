@@ -765,6 +765,12 @@ public final class AppModel {
         }
         md += "- **\(settings.t(.fieldCdhash)):** `\(r.cdHash)`\n"
         md += "- **\(settings.t(.fieldGatekeeper)):** `\(r.gatekeeperStatus)`\n"
+        if let receipt = r.appStoreReceipt {
+            let receiptText = !receipt.exists
+                ? settings.t(.appStoreReceiptAbsent)
+                : settings.t(receipt.looksLikePKCS7 ? .appStoreReceiptWellFormed : .appStoreReceiptMalformed, Int(receipt.byteSize))
+            md += "- **\(settings.t(.fieldAppStoreReceipt)):** \(receiptText)\n"
+        }
         md += "- **\(settings.t(.fieldScanDuration)):** `\(r.scanDurationMs) ms`\n\n"
 
         md += "## \(settings.t(.sectionAnomalies))\n"
@@ -796,6 +802,21 @@ public final class AppModel {
             for risk in r.entitlementRisks {
                 md += "- **[\(settings.t(risk.level.labelKey))]** \(settings.t(risk.titleKey)) (`\(risk.entitlementKey)`): \(settings.t(risk.detailKey))\n"
             }
+        }
+
+        if !r.dylibHijackExposures.isEmpty {
+            md += "\n## \(settings.t(.sectionDylibHijack))\n"
+            md += "\(settings.t(.dylibHijackGroupCount, r.dylibHijackExposures.count))\n\n"
+            for exposure in r.dylibHijackExposures {
+                let kindKey: LKey = exposure.kind == .weakMissing ? .dylibHijackKindWeakMissing : .dylibHijackKindRpathOrder
+                md += "- **[\(settings.t(kindKey))]** \(settings.t(.dylibHijackLoadPathLabel)): `\(OpenSafety.visibleName(exposure.loadPath))`"
+                md += " — \(settings.t(.dylibHijackPlantPathLabel)): `\(OpenSafety.visibleName(exposure.hijackPath))`"
+                if let resolved = exposure.resolvedPath {
+                    md += " — \(settings.t(.dylibHijackResolvedPathLabel)): `\(OpenSafety.visibleName(resolved))`"
+                }
+                md += "\n"
+            }
+            md += "\n\(settings.t(.dylibHijackInfoNote))\n"
         }
 
         if let policy = r.internetAccessPolicy {
