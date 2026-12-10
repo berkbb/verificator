@@ -28,6 +28,12 @@ public struct AppRelease: Sendable, Equatable {
         self.checksumsURL = checksumsURL
         self.releaseSignatureURL = releaseSignatureURL
     }
+
+    /// Sürüm uygulama içinde indirilip doğrulanabilir mi? (indirme adresi ve sürüme bağlı Ed25519 imzası; `SHA256SUMS`
+    /// tek başına yetmez, `downloadAndVerify` onu `missingSignature` ile reddeder)
+    public var canDownloadAndVerify: Bool {
+        downloadURL != nil && releaseSignatureURL != nil
+    }
 }
 
 public struct VerifiedUpdateResult: Sendable, Equatable {
@@ -126,8 +132,20 @@ public enum AppUpdateChecker {
             return url
         }
 
-        let dmgURL = asset { $0.hasSuffix(".dmg") }
-        let zipURL = asset { $0.hasSuffix(".zip") }
+        // İndirilen dosyanın adı adresin son bileşeninden gelir: yalnızca varlık adıyla aynı, güvenli bir dosya adı taşıyan
+        // adres indirilir (öbürü yok sayılır; sürüm sayfası yine açılabilir).
+        func download(withSuffix suffix: String) -> URL? {
+            guard let name = assets.compactMap({ $0["name"] as? String }).first(where: { $0.lowercased().hasSuffix(suffix) }),
+                  let url = asset(matching: { $0.hasSuffix(suffix) }) else { return nil }
+            guard safeFileName(of: url)?.lowercased() == name.lowercased() else {
+                AppLog.shared.warning(.update, "Ignored a download whose address does not end in a safe asset name", detail: url.absoluteString)
+                return nil
+            }
+            return url
+        }
+
+        let dmgURL = download(withSuffix: ".dmg")
+        let zipURL = download(withSuffix: ".zip")
         let sigURL = asset { $0.hasSuffix(".dmg.sig") } ?? asset { $0.hasSuffix(".sig") }
         let relsigURL = asset { $0.hasSuffix(".dmg.relsig") }
         let checksumURL = asset { $0 == "sha256sums.txt" || $0 == "sha256sums" }
@@ -147,6 +165,29 @@ public enum AppUpdateChecker {
               url.user == nil, url.password == nil, url.port == nil || url.port == 443 else { return false }
         let prefix = "/" + repository.lowercased() + (download ? "/releases/download/" : "/releases/")
         return url.standardized.path.lowercased().hasPrefix(prefix)
+    }
+
+    /// Adresin son bileşeni güvenli bir dosya adıysa onu döndürür: yalnızca ASCII harf, rakam, ".", "_" ve "-"; en çok 128
+    /// bayt, nokta ile başlamaz (".", "..", gizli dosya) ve yol ayracı içermez. `URL.lastPathComponent` yüzde kodlamasını
+    /// çözer ("..%2F..%2Fx.dmg" → "../../x.dmg"); böyle bir ad klasörün dışına taşınırdı.
+    static func safeFileName(of url: URL) -> String? {
+        let name = url.lastPathComponent
+        guard !name.isEmpty, name.utf8.count <= 128, !name.hasPrefix("."),
+              name.utf8.allSatisfy({ ($0 >= 0x30 && $0 <= 0x39) || ($0 >= 0x41 && $0 <= 0x5A) || ($0 >= 0x61 && $0 <= 0x7A) || $0 == 0x2E || $0 == 0x5F || $0 == 0x2D })
+        else { return nil }
+        return name
+    }
+
+    /// Klasörde henüz olmayan bir ad: "Ad.dmg", "Ad 2.dmg", "Ad 3.dmg"… Var olan bir dosyanın üzerine asla yazılmaz.
+    static func freeURL(for name: String, in directory: URL) -> URL {
+        let base = (name as NSString).deletingPathExtension, ext = (name as NSString).pathExtension
+        var candidate = directory.appendingPathComponent(name)
+        var number = 2
+        while FileManager.default.fileExists(atPath: candidate.path), number < 10_000 {
+            candidate = directory.appendingPathComponent(ext.isEmpty ? "\(base) \(number)" : "\(base) \(number).\(ext)")
+            number += 1
+        }
+        return candidate
     }
 
     public static func normalizedVersion(_ tag: String) -> String {
@@ -206,8 +247,7 @@ public enum AppUpdateChecker {
         guard let publicKey = publicKeyOverride ?? UpdateSignature.bundledPublicKey, !publicKey.isEmpty else {
             throw VerifiedDownloadError.missingPublicKey
         }
-        let fileName = downloadURL.lastPathComponent
-        guard !fileName.isEmpty, fileName != ".", fileName != "..", !fileName.contains("/"), isVersionText(release.version) else {
+        guard let fileName = safeFileName(of: downloadURL), isVersionText(release.version) else {
             throw VerifiedDownloadError.badFileName
         }
 
@@ -261,10 +301,8 @@ public enum AppUpdateChecker {
         signatureVerified = true
 
         try fm.createDirectory(at: destinationDirectory, withIntermediateDirectories: true)
-        let finalURL = destinationDirectory.appendingPathComponent(fileName)
-        if fm.fileExists(atPath: finalURL.path) {
-            try fm.removeItem(at: finalURL)
-        }
+        // Aynı adlı bir dosya varsa silinmez: doğrulanan dosya boş bir adla ("Ad 2.dmg") kaydedilir ve sonuç o adı gösterir.
+        let finalURL = freeURL(for: fileName, in: destinationDirectory)
         try fm.moveItem(at: stagedFileURL, to: finalURL)
 
         AppLog.shared.info(.update, "Verified update downloaded to \(finalURL.path)", detail: "SHA-256: \(actualSHA), Ed25519: \(signatureVerified)")

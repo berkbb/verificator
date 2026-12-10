@@ -17,8 +17,8 @@ struct SettingsView: View {
             Tab(settings.t(.settingsShortcuts), systemImage: "command") {
                 ShortcutsSettingsView()
             }
-            Tab(settings.t(.settingsEngine), systemImage: "shield.lefthalf.filled.badge.checkmark") {
-                EngineAndUpdateSettingsView()
+            Tab(settings.t(.settingsAdvanced), systemImage: "shield.lefthalf.filled.badge.checkmark") {
+                AdvancedSettingsView()
             }
         }
         .frame(width: 580)
@@ -710,7 +710,7 @@ private struct ShortcutsSettingsView: View {
     }
 }
 
-private struct EngineAndUpdateSettingsView: View {
+private struct AdvancedSettingsView: View {
     @Environment(AppModel.self) private var model
     @Environment(AppSettings.self) private var settings
     @State private var confirmReset = false
@@ -719,6 +719,40 @@ private struct EngineAndUpdateSettingsView: View {
     var body: some View {
         @Bindable var settings = settings
         Form {
+            Section(settings.t(.appUpdateSection)) {
+                LabeledContent(settings.t(.appUpdateVersion), value: "\(AppInfo.version) (\(AppInfo.build))")
+                appUpdateStatus
+                HStack {
+                    Button(settings.t(.updateCheck)) {
+                        Task { await model.checkForAppUpdate(interactive: true) }
+                    }
+                    .disabled(model.appUpdateState == .checking)
+
+                    if case .available(let release) = model.appUpdateState {
+                        if release.canDownloadAndVerify {
+                            Button(settings.t(.appUpdateDownloadAndVerify)) {
+                                Task { await model.downloadAndVerifyAppUpdate(release: release) }
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .disabled(model.updateDownloadState == .downloading)
+
+                            Button(settings.t(.appUpdateOpenInBrowser)) {
+                                model.openAppDownload()
+                            }
+                        } else {
+                            Button(settings.t(.appUpdateDownload)) {
+                                model.openAppDownload()
+                            }
+                            .buttonStyle(.borderedProminent)
+                        }
+                    }
+                }
+                updateDownloadStatus
+                Toggle(settings.t(.updateAutoCheck), isOn: $settings.checkUpdatesAtLaunch)
+                    .disabled(settings.isManaged(VerificatorPreferenceKey.checkUpdatesAtLaunch))
+                    .onChange(of: settings.checkUpdatesAtLaunch) { settings.updateConsentAsked = true }
+            }
+
             Section(settings.t(.settingsToolsSection)) {
                 ForEach(model.toolStatuses) { tool in
                     LabeledContent(tool.name) {
@@ -782,40 +816,6 @@ private struct EngineAndUpdateSettingsView: View {
                 Text(settings.t(.settingsIntegrationsNote))
                     .font(.footnote)
                     .foregroundStyle(.secondary)
-            }
-
-            Section(settings.t(.appUpdateSection)) {
-                LabeledContent(settings.t(.appUpdateVersion), value: "\(AppInfo.version) (\(AppInfo.build))")
-                appUpdateStatus
-                HStack {
-                    Button(settings.t(.updateCheck)) {
-                        Task { await model.checkForAppUpdate(interactive: true) }
-                    }
-                    .disabled(model.appUpdateState == .checking)
-
-                    if case .available(let release) = model.appUpdateState {
-                        if release.downloadURL != nil && (release.releaseSignatureURL != nil || release.checksumsURL != nil) {
-                            Button(settings.t(.appUpdateDownloadAndVerify)) {
-                                Task { await model.downloadAndVerifyAppUpdate(release: release) }
-                            }
-                            .buttonStyle(.borderedProminent)
-                            .disabled(model.updateDownloadState == .downloading)
-
-                            Button(settings.t(.appUpdateOpenInBrowser)) {
-                                model.openAppDownload()
-                            }
-                        } else {
-                            Button(settings.t(.appUpdateDownload)) {
-                                model.openAppDownload()
-                            }
-                            .buttonStyle(.borderedProminent)
-                        }
-                    }
-                }
-                updateDownloadStatus
-                Toggle(settings.t(.updateAutoCheck), isOn: $settings.checkUpdatesAtLaunch)
-                    .disabled(settings.isManaged(VerificatorPreferenceKey.checkUpdatesAtLaunch))
-                    .onChange(of: settings.checkUpdatesAtLaunch) { settings.updateConsentAsked = true }
             }
 
             Section(settings.t(.settingsTransferSection)) {

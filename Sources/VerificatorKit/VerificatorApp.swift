@@ -18,7 +18,11 @@ public struct VerificatorApp: App {
                 .environment(settings)
                 .environment(\.locale, settings.locale)
                 .frame(minWidth: 960, minHeight: 680)
-                .task { await model.launch() }
+                .task {
+                    await model.launch()
+                    // Güncelleme izni (ilk açılışta bir kez; kardeş uygulamalardaki gibi).
+                    await model.presentUpdateConsentIfPending()
+                }
         }
         .defaultSize(width: 1120, height: 760)
         .commands { AppCommands(model: model, settings: settings) }

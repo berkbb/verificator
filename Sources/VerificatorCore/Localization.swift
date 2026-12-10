@@ -161,7 +161,7 @@ public enum LKey: String, CaseIterable, Sendable, Codable {
     case restartWarningTitle, restartMenuBarNotice
     case menuAbout, menuCheckAppUpdates, menuOpenBundle, menuRefreshScan, menuRevealInFinder
     case menuCopyReport, menuSaveReport, menuCloseReport, menuAudit, menuShowLog, menuWebsite, menuRepository
-    case settingsGeneral, settingsScan, settingsShortcuts, settingsEngine
+    case settingsGeneral, settingsScan, settingsShortcuts, settingsAdvanced
     case settingsLanguage, settingsAppearance, settingsScanSection
     case settingsDeepFrameworkCheck, settingsDeepFrameworkCheckNote, settingsExtractTargetStrings
     case settingsIncludeSpctl, settingsIncludeSpctlNote
@@ -172,6 +172,8 @@ public enum LKey: String, CaseIterable, Sendable, Codable {
     case appUpdateDownloadAndVerify, appUpdateOpenInBrowser, appUpdateDownloading, appUpdateVerifiedSuccess, appUpdateVerifyFailed, appUpdateOpenInstaller
     case appUpdateVerifiedSignatureOnly, appUpdateMissingSignature
     case appUpdateAvailableTitle, appUpdateUpToDateTitle, appUpdateNoReleasesTitle, appUpdateFailedTitle
+    case consentTitle, consentMessage, consentAllow, consentDeny
+    case updateBannerTitle, updateBannerDownload, permissionLater
     case settingsReset, settingsResetConfirm
     case shortcutCustomSection, shortcutReferenceSection, shortcutRecordPrompt, shortcutRecordHelp
     case shortcutResetDefault, shortcutResetAll, shortcutModifierRequired, shortcutConflictWarning, shortcutSystemConflictWarning
@@ -314,4 +316,12 @@ public enum LKey: String, CaseIterable, Sendable, Codable {
     case postureDetailGatekeeperEnabled, postureDetailGatekeeperDisabled
     case postureDetailSmartVerified, postureDetailSmartFailing
     case postureOrphanReceiptsSection, postureOrphanReceiptsEmpty, postureOrphanReceiptsNote, postureOrphanForgetCopy
+
+    // Çalışan Süreçler — olay dinleyicileri ve istek üzerine açık dosyalar (yalnızca bilgi amaçlı)
+    case runningFilterKeyboardTaps, runningEventTapKeyboardBadge, runningEventTapsSection, runningEventTapsUnavailable
+    case runningEventTapEnabled, runningEventTapDisabled
+    case runningEventTapModeListenOnly, runningEventTapModeActiveFilter, runningEventTapModeUnknown
+    case runningEventTapSystemWide, runningEventTapTargetPid, runningEventTapKeyboard, runningEventTapNoKeyboard
+    case runningOpenFilesShow, runningOpenFilesHide, runningOpenFilesSection, runningOpenFilesNone
+    case runningOpenFilesTruncated, runningOpenFilesDenied, runningOpenFilesUnreadable
 }

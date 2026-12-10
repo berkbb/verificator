@@ -121,11 +121,22 @@ public struct RunningProcessItem: Identifiable, Sendable, Equatable, Codable {
     public let dynamicSignatureMismatch: Bool
     public let unsignedMappedLibraries: [String]
     public let networkSockets: [ProcessSocketInfo]
+    /// Bu sürecin kurduğu Quartz olay dinleyicileri. Yalnızca bilgi amaçlıdır; hükmü ve bulguları etkilemez.
+    public let eventTaps: [EventTapInfo]
+    /// Açık dosya listesi; `nil` ise toplanmamıştır (yalnızca istek üzerine toplanır) ya da okunamamıştır.
+    public let openFiles: ProcessOpenFiles.Listing?
+    /// Açık dosyalar istendi ama okunamadıysa nedeni; aksi halde `nil`.
+    public let openFilesFailure: ProcessOpenFiles.Failure?
     public let verdict: IntegrityVerdict
     public let findings: [ForensicFinding]
 
     public var inspectionTargetPath: String {
         bundlePath ?? executablePath
+    }
+
+    /// Süreç, klavye olaylarını kapsayan etkin en az bir olay dinleyicisi kurmuşsa `true`.
+    public var hasEnabledKeyboardTap: Bool {
+        eventTaps.contains { $0.isEnabled && $0.coversKeyboardEvents }
     }
 
     public init(
@@ -144,6 +155,9 @@ public struct RunningProcessItem: Identifiable, Sendable, Equatable, Codable {
         dynamicSignatureMismatch: Bool = false,
         unsignedMappedLibraries: [String] = [],
         networkSockets: [ProcessSocketInfo] = [],
+        eventTaps: [EventTapInfo] = [],
+        openFiles: ProcessOpenFiles.Listing? = nil,
+        openFilesFailure: ProcessOpenFiles.Failure? = nil,
         verdict: IntegrityVerdict,
         findings: [ForensicFinding]
     ) {
@@ -163,6 +177,9 @@ public struct RunningProcessItem: Identifiable, Sendable, Equatable, Codable {
         self.dynamicSignatureMismatch = dynamicSignatureMismatch
         self.unsignedMappedLibraries = unsignedMappedLibraries
         self.networkSockets = networkSockets
+        self.eventTaps = eventTaps
+        self.openFiles = openFiles
+        self.openFilesFailure = openFilesFailure
         self.verdict = verdict
         self.findings = findings
     }
@@ -171,7 +188,7 @@ public struct RunningProcessItem: Identifiable, Sendable, Equatable, Codable {
         case id, pid, name, executablePath, bundlePath, teamIdentifier, authorities,
              hasOfficialAppleChain, isQuarantined, dyldInsertLibraries, envReadable,
              parentPid, parentName, dynamicSignatureMismatch, unsignedMappedLibraries,
-             networkSockets, verdict, findings
+             networkSockets, eventTaps, openFiles, openFilesFailure, verdict, findings
     }
 
     public init(from decoder: Decoder) throws {
@@ -193,8 +210,41 @@ public struct RunningProcessItem: Identifiable, Sendable, Equatable, Codable {
         self.dynamicSignatureMismatch = try container.decodeIfPresent(Bool.self, forKey: .dynamicSignatureMismatch) ?? false
         self.unsignedMappedLibraries = try container.decodeIfPresent([String].self, forKey: .unsignedMappedLibraries) ?? []
         self.networkSockets = try container.decodeIfPresent([ProcessSocketInfo].self, forKey: .networkSockets) ?? []
+        self.eventTaps = try container.decodeIfPresent([EventTapInfo].self, forKey: .eventTaps) ?? []
+        self.openFiles = try container.decodeIfPresent(ProcessOpenFiles.Listing.self, forKey: .openFiles)
+        self.openFilesFailure = try container.decodeIfPresent(ProcessOpenFiles.Failure.self, forKey: .openFilesFailure)
         self.verdict = try container.decode(IntegrityVerdict.self, forKey: .verdict)
         self.findings = try container.decode([ForensicFinding].self, forKey: .findings)
+    }
+
+    /// Açık dosya yollarını `maskPath` ile maskeler; diğer alanlar olduğu gibi kalır.
+    public func redactingOpenFiles(using masker: DiagnosticMasker) -> RunningProcessItem {
+        guard let openFiles else { return self }
+        return RunningProcessItem(
+            pid: pid,
+            name: name,
+            executablePath: executablePath,
+            bundlePath: bundlePath,
+            teamIdentifier: teamIdentifier,
+            authorities: authorities,
+            hasOfficialAppleChain: hasOfficialAppleChain,
+            isQuarantined: isQuarantined,
+            dyldInsertLibraries: dyldInsertLibraries,
+            envReadable: envReadable,
+            parentPid: parentPid,
+            parentName: parentName,
+            dynamicSignatureMismatch: dynamicSignatureMismatch,
+            unsignedMappedLibraries: unsignedMappedLibraries,
+            networkSockets: networkSockets,
+            eventTaps: eventTaps,
+            openFiles: ProcessOpenFiles.Listing(
+                paths: openFiles.paths.map { masker.maskPath($0) },
+                isTruncated: openFiles.isTruncated
+            ),
+            openFilesFailure: openFilesFailure,
+            verdict: verdict,
+            findings: findings
+        )
     }
 }
 
@@ -207,6 +257,10 @@ public struct RunningProcessesAuditSummary: Sendable, Equatable, Codable {
     public let dyldEnvCount: Int
     public let uniqueBinariesCount: Int
     public let wasCancelled: Bool
+    /// Olay dinleyici listesi okunabildiyse `true`; `false` "dinleyici yok" değil "okunamadı" demektir.
+    public let eventTapsAvailable: Bool
+    /// Klavye olaylarını kapsayan etkin en az bir dinleyici kurmuş süreç sayısı (bilgi amaçlı).
+    public let keyboardTapProcessCount: Int
     public let items: [RunningProcessItem]
 
     public var processesWithSocketsCount: Int {
@@ -221,17 +275,54 @@ public struct RunningProcessesAuditSummary: Sendable, Equatable, Codable {
         scannedAt: String,
         items: [RunningProcessItem],
         uniqueBinariesCount: Int,
-        wasCancelled: Bool = false
+        wasCancelled: Bool = false,
+        eventTapsAvailable: Bool = true
     ) {
         self.scannedAt = scannedAt
         self.items = items
         self.uniqueBinariesCount = uniqueBinariesCount
         self.wasCancelled = wasCancelled
+        self.eventTapsAvailable = eventTapsAvailable
         self.totalCount = items.count
         self.cleanCount = items.filter { $0.verdict == .clean }.count
         self.warningCount = items.filter { $0.verdict == .warning }.count
         self.tamperedCount = items.filter { $0.verdict == .tampered }.count
         self.dyldEnvCount = items.filter { !$0.dyldInsertLibraries.isEmpty }.count
+        self.keyboardTapProcessCount = items.filter(\.hasEnabledKeyboardTap).count
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case scannedAt, totalCount, cleanCount, warningCount, tamperedCount, dyldEnvCount,
+             uniqueBinariesCount, wasCancelled, eventTapsAvailable, keyboardTapProcessCount, items
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.scannedAt = try container.decode(String.self, forKey: .scannedAt)
+        self.totalCount = try container.decode(Int.self, forKey: .totalCount)
+        self.cleanCount = try container.decode(Int.self, forKey: .cleanCount)
+        self.warningCount = try container.decode(Int.self, forKey: .warningCount)
+        self.tamperedCount = try container.decode(Int.self, forKey: .tamperedCount)
+        self.dyldEnvCount = try container.decode(Int.self, forKey: .dyldEnvCount)
+        self.uniqueBinariesCount = try container.decode(Int.self, forKey: .uniqueBinariesCount)
+        self.wasCancelled = try container.decode(Bool.self, forKey: .wasCancelled)
+        let items = try container.decode([RunningProcessItem].self, forKey: .items)
+        self.items = items
+        // Bu alanlardan önce yazılmış özetlerde dinleyici bilgisi hiç toplanmamıştır; "yok" yerine "okunamadı" sayılır.
+        self.eventTapsAvailable = try container.decodeIfPresent(Bool.self, forKey: .eventTapsAvailable) ?? false
+        self.keyboardTapProcessCount = try container.decodeIfPresent(Int.self, forKey: .keyboardTapProcessCount)
+            ?? items.filter(\.hasEnabledKeyboardTap).count
+    }
+
+    /// Toplanmış açık dosya yollarını `maskPath` ile maskelenmiş bir kopya döndürür.
+    public func redactingOpenFiles(using masker: DiagnosticMasker) -> RunningProcessesAuditSummary {
+        RunningProcessesAuditSummary(
+            scannedAt: scannedAt,
+            items: items.map { $0.redactingOpenFiles(using: masker) },
+            uniqueBinariesCount: uniqueBinariesCount,
+            wasCancelled: wasCancelled,
+            eventTapsAvailable: eventTapsAvailable
+        )
     }
 
     public func jsonData(prettyPrinted: Bool = true) throws -> Data {
@@ -531,13 +622,18 @@ public enum SystemAudit {
 
     // MARK: - Running Processes (Darwin proc_listallpids + KERN_PROCARGS2)
 
+    /// `onlyPIDs` verilirse denetim yalnızca bu süreçlerle sınırlanır (`nil` = tüm süreçler);
+    /// testlerin her çağrıda tüm sistemi taramaması içindir.
     public static func auditRunningProcesses(
         options: ScanOptions = ScanOptions(),
         cancellation: ScanCancellationToken? = nil,
         maxConcurrentExecScans: Int = 8,
+        includeOpenFiles: Bool = false,
+        eventTapSnapshot: EventTapList.ReadResult? = nil,
+        onlyPIDs: Set<Int32>? = nil,
         onProgress: (@Sendable (_ index: Int, _ total: Int, _ processName: String) -> Void)? = nil
     ) -> RunningProcessesAuditSummary {
-        let rawProcesses = enumerateProcesses()
+        let rawProcesses = enumerateProcesses().filter { onlyPIDs?.contains($0.pid) ?? true }
         var uniquePaths: [String] = []
         var seenPaths: Set<String> = []
 
@@ -596,6 +692,19 @@ public enum SystemAudit {
         let socketsByPid = cancellation?.isCancelled == true
             ? [:]
             : KernelSocketList.socketsByPID(forPids: rawProcesses.map(\.pid))
+
+        // Olay dinleyicileri tur başına bir kez okunur (`eventTapSnapshot` testlerde listeyi enjekte eder).
+        // Yalnızca bilgi amaçlıdır: aşağıdaki hüküm ve bulgu mantığına girmez.
+        let tapsByInstallerPid: [Int32: [EventTapInfo]]
+        let eventTapsAvailable: Bool
+        switch eventTapSnapshot ?? EventTapList.read() {
+        case .taps(let taps):
+            tapsByInstallerPid = Dictionary(grouping: taps, by: \.tappingPID)
+            eventTapsAvailable = true
+        case .unavailable:
+            tapsByInstallerPid = [:]
+            eventTapsAvailable = false
+        }
 
         final class ProcessResultBox: @unchecked Sendable {
             private let lock = NSLock()
@@ -711,6 +820,16 @@ public enum SystemAudit {
                         verdict = .clean
                     }
 
+                    // Açık dosyalar yalnızca açıkça istendiğinde toplanır (çoğu yol kullanıcının ev dizinindedir).
+                    var openFiles: ProcessOpenFiles.Listing?
+                    var openFilesFailure: ProcessOpenFiles.Failure?
+                    if includeOpenFiles {
+                        switch ProcessOpenFiles.read(pid: proc.pid) {
+                        case .files(let listing): openFiles = listing
+                        case .unreadable(let failure, _): openFilesFailure = failure
+                        }
+                    }
+
                     liveBox.append(
                         RunningProcessItem(
                             pid: proc.pid,
@@ -728,6 +847,9 @@ public enum SystemAudit {
                             dynamicSignatureMismatch: liveVerification.hasDynamicSignatureMismatch,
                             unsignedMappedLibraries: liveVerification.unsignedMappedLibraries,
                             networkSockets: socketsByPid[proc.pid] ?? [],
+                            eventTaps: tapsByInstallerPid[proc.pid] ?? [],
+                            openFiles: openFiles,
+                            openFilesFailure: openFilesFailure,
                             verdict: verdict,
                             findings: findings
                         )
@@ -754,8 +876,28 @@ public enum SystemAudit {
             scannedAt: formatter.string(from: Date()),
             items: sorted,
             uniqueBinariesCount: uniquePaths.count,
-            wasCancelled: cancellation?.isCancelled == true
+            wasCancelled: cancellation?.isCancelled == true,
+            eventTapsAvailable: eventTapsAvailable
         )
+    }
+
+    /// İstek üzerine tek bir sürecin açık dosyalarını okur. Taramadan sonra PID başka bir sürece
+    /// geçmiş olabileceğinden önce yürütülebilir yolun tarama anındakiyle aynı olduğu doğrulanır;
+    /// değilse yanlış sürecin dosyalarını göstermek yerine "süreç bulunamadı" döner.
+    public static func readOpenFiles(
+        for item: RunningProcessItem,
+        limit: Int = ProcessOpenFiles.defaultLimit
+    ) -> ProcessOpenFiles.ReadResult {
+        var pathBuffer = [CChar](repeating: 0, count: 4096)
+        let pathLen = proc_pidpath(item.pid, &pathBuffer, UInt32(pathBuffer.count))
+        let currentPath = pathBuffer.withUnsafeBufferPointer { ptr -> String in
+            let rawBytes = UnsafeRawBufferPointer(start: ptr.baseAddress, count: Int(max(0, pathLen)))
+            return String(decoding: rawBytes, as: UTF8.self)
+        }
+        guard currentPath == item.executablePath else {
+            return .unreadable(.processNotFound, errno: ESRCH)
+        }
+        return ProcessOpenFiles.read(pid: item.pid, limit: limit)
     }
 
     private struct RawProcessEntry {

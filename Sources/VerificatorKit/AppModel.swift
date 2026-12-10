@@ -46,6 +46,8 @@ public final class AppModel {
     public var toolStatuses: [ToolStatus] = ForensicScanner.inspectTools()
     public var appUpdateState: AppUpdateState = .idle
     public var updateDownloadState: UpdateDownloadState = .idle
+    /// Ana penceredeki güncelleme bandında "Sonra" denen sürümler (yalnızca bu oturum).
+    public var dismissedUpdateBanners: Set<String> = []
 
     // MARK: - Toplu Klasör Denetimi
     public var isBatchMode: Bool {
@@ -126,6 +128,15 @@ public final class AppModel {
     @ObservationIgnored public var appleTestModel: any SuggestionModel = OnDeviceSuggestionModel()
     @ObservationIgnored public var localServerPorts: [LocalModelServer: Int] = [:]
     @ObservationIgnored private var activeUpdateCheckTask: Task<AppUpdateState, Never>?
+    /// GitHub'daki son sürümü soran çağrı ve güncelleme izni sorusu; testler ağa çıkmamak ve pencere açmamak için değiştirir.
+    @ObservationIgnored public var fetchLatestAppRelease: @MainActor () async throws -> AppRelease = {
+        try await AppUpdateChecker.latest(repository: AppInfo.repository)
+    }
+    @ObservationIgnored public var showUpdateConsentAlert: @MainActor (_ title: String, _ message: String, _ allow: String, _ deny: String) -> Bool = AppModel.runUpdateConsentAlert
+    /// Güncelleme izni bu açılışta sorulacak (kardeş uygulamalardaki ilk açılış sorusu; `presentUpdateConsentIfPending`).
+    @ObservationIgnored public var updateConsentPending = false
+    /// Bu oturumda bir dosya, adres ya da Finder hizmetiyle açılış oldu: izin sorusu onun üstüne gelmez.
+    @ObservationIgnored private var receivedIncomingURLs = false
     @ObservationIgnored private var activeScanTask: Task<Void, Never>?
     @ObservationIgnored private var activeScanToken: ScanCancellationToken?
     @ObservationIgnored private var scanGeneration = UUID()
@@ -221,8 +232,13 @@ public final class AppModel {
         if settings.aiSuggestions {
             await refreshLocalModels()
         }
+        // Güncellemeler (kardeş uygulamalardaki gibi): kullanıcı izin verdiyse sessizce denetlenir. İzin hiç sorulmadıysa bu
+        // açılışta bir kez sorulur; kuruluşun yönettiği seçenekte sorulmaz, bir dosya ya da adresle açılan uygulamada
+        // onunla çakışmasın diye bir sonraki açılışa kalır.
         if settings.checkUpdatesAtLaunch {
             await checkForAppUpdate(interactive: false)
+        } else if !settings.updateConsentAsked && !settings.isManaged(VerificatorPreferenceKey.checkUpdatesAtLaunch) {
+            updateConsentPending = !receivedIncomingURLs
         }
     }
 
@@ -1450,6 +1466,7 @@ public final class AppModel {
 
     public func handleIncomingURLs(_ urls: [URL]) {
         guard !urls.isEmpty else { return }
+        receivedIncomingURLs = true
         if urls.count == 1, let single = urls.first {
             handleIncomingURL(single)
             return
@@ -1658,7 +1675,7 @@ public final class AppModel {
             self.appUpdateState = .checking
             let finalState: AppUpdateState
             do {
-                let release = try await AppUpdateChecker.latest(repository: AppInfo.repository)
+                let release = try await self.fetchLatestAppRelease()
                 if AppUpdateChecker.isNewer(release.version, than: AppInfo.version) {
                     finalState = .available(release)
                     AppLog.shared.info(.update, "Update available: \(release.version)")
@@ -1695,8 +1712,7 @@ public final class AppModel {
             alert.alertStyle = .informational
             alert.messageText = settings.t(.appUpdateAvailableTitle)
             alert.informativeText = settings.t(.appUpdateAvailable, release.version, AppInfo.version)
-            let canVerify = release.downloadURL != nil && (release.releaseSignatureURL != nil || release.checksumsURL != nil)
-            if canVerify {
+            if release.canDownloadAndVerify {
                 alert.addButton(withTitle: settings.t(.appUpdateDownloadAndVerify))
                 alert.addButton(withTitle: settings.t(.appUpdateOpenInBrowser))
                 alert.addButton(withTitle: settings.t(.buttonClose))
@@ -1734,6 +1750,69 @@ public final class AppModel {
         case .idle, .checking:
             break
         }
+    }
+
+    // MARK: Açılıştaki güncelleme izni (kardeş uygulamalardaki mantık)
+
+    /// İlk açılışta, GitHub'a bağlanmadan önce bir kez izin ister. Ana pencere açılışı bitince çağırır; soru yalnızca
+    /// kullanıcı seçeneği hiç değiştirmediyse ve açılış başka bir akış başlatmadıysa (`updateConsentPending`) gösterilir.
+    public func presentUpdateConsentIfPending() async {
+        guard updateConsentPending, !settings.updateConsentAsked else { return }
+        updateConsentPending = false
+        let allow = showUpdateConsentAlert(
+            settings.t(.consentTitle),
+            settings.t(.consentMessage, settings.t(.settingsAdvanced)),
+            settings.t(.consentAllow),
+            settings.t(.consentDeny)
+        )
+        await respondToUpdateConsent(allow)
+    }
+
+    /// İzin sorusunun yanıtı: bir daha sorulmaz; izin verildiyse ilk denetim hemen yapılır.
+    public func respondToUpdateConsent(_ allow: Bool) async {
+        settings.checkUpdatesAtLaunch = allow
+        settings.updateConsentAsked = true
+        guard allow else { return }
+        await checkForAppUpdate(interactive: false)
+    }
+
+    /// Soruyu uygulama düzeyinde gösterir (güncelleme uyarıları gibi); ilk düğme izin verir.
+    public static func runUpdateConsentAlert(title: String, message: String, allow: String, deny: String) -> Bool {
+        NSApplication.shared.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.alertStyle = .informational
+        alert.messageText = title
+        alert.informativeText = message
+        alert.addButton(withTitle: allow)
+        alert.addButton(withTitle: deny)
+        return alert.runModal() == .alertFirstButtonReturn
+    }
+
+    // MARK: Ana penceredeki güncelleme bandı (kardeş uygulamalardaki gibi; yalnızca uygulamanın kendi satırı)
+
+    /// Bandın göstereceği yeni sürüm: "Sonra" denmemiş ve henüz doğrulanıp Finder'da gösterilmemiş olan.
+    public var updateBannerRelease: AppRelease? {
+        guard case .available(let release) = appUpdateState else { return nil }
+        if case .verified = updateDownloadState { return nil }
+        return dismissedUpdateBanners.contains(release.version) ? nil : release
+    }
+
+    public func updateBannerActionTitle(_ release: AppRelease) -> LKey {
+        release.canDownloadAndVerify ? .appUpdateDownloadAndVerify : .appUpdateDownload
+    }
+
+    /// Bandın düğmesi: sürümü doğrulayarak indirir (doğrulanamıyorsa indirme adresini ya da sürüm sayfasını açar).
+    public func performUpdateBannerAction(_ release: AppRelease) {
+        if release.canDownloadAndVerify {
+            Task { await downloadAndVerifyAppUpdate(release: release) }
+        } else {
+            openAppDownload()
+        }
+    }
+
+    /// "Sonra": bu sürüm bu oturumda bir daha gösterilmez (daha yeni bir sürüm çıkınca bant yeniden görünür).
+    public func dismissUpdateBanner(_ release: AppRelease) {
+        dismissedUpdateBanners.insert(release.version)
     }
 
     public func openAppDownload() {

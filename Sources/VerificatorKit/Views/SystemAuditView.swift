@@ -8,6 +8,7 @@ private enum RunningProcessFilter: String, CaseIterable, Identifiable {
     case issues
     case dyldEnv
     case sockets
+    case keyboardTaps
 
     var id: String { rawValue }
 
@@ -17,6 +18,7 @@ private enum RunningProcessFilter: String, CaseIterable, Identifiable {
         case .issues: return .runningFilterIssues
         case .dyldEnv: return .runningFilterDyldEnv
         case .sockets: return .runningFilterSockets
+        case .keyboardTaps: return .runningFilterKeyboardTaps
         }
     }
 }
@@ -42,6 +44,8 @@ struct RunningProcessesAuditView: View {
     @Environment(AppSettings.self) private var settings
     @State private var searchText = ""
     @State private var filter: RunningProcessFilter = .all
+    /// Yalnızca kullanıcının istediği süreçler için, istek anında okunan açık dosya sonuçları (PID → sonuç).
+    @State private var openFilesByPID: [Int32: ProcessOpenFiles.ReadResult] = [:]
 
     var body: some View {
         VStack(spacing: 0) {
@@ -54,6 +58,10 @@ struct RunningProcessesAuditView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // Yeni taramada PID'ler başka süreçlere ait olabilir; eski sonuçlar gösterilmez.
+        .onChange(of: model.isScanningRunning) {
+            openFilesByPID = [:]
+        }
     }
 
     private var emptyView: some View {
@@ -147,6 +155,14 @@ struct RunningProcessesAuditView: View {
                         color: .blue
                     )
                 }
+                if !summary.eventTapsAvailable {
+                    TagCapsule(text: settings.t(.runningEventTapsUnavailable), color: .secondary)
+                } else if summary.keyboardTapProcessCount > 0 {
+                    TagCapsule(
+                        text: "\(settings.t(.runningFilterKeyboardTaps)): \(summary.keyboardTapProcessCount)",
+                        color: .blue
+                    )
+                }
                 Spacer()
             }
             .padding(.horizontal, 16)
@@ -177,6 +193,8 @@ struct RunningProcessesAuditView: View {
                 if item.dyldInsertLibraries.isEmpty { return false }
             case .sockets:
                 if item.networkSockets.isEmpty { return false }
+            case .keyboardTaps:
+                if !item.hasEnabledKeyboardTap { return false }
             }
 
             if query.isEmpty { return true }
@@ -234,6 +252,10 @@ struct RunningProcessesAuditView: View {
                     if proc.networkSockets.contains(where: \.isListening) {
                         TagCapsule(text: settings.t(.runningSocketListeningBadge), color: .blue)
                     }
+
+                    if proc.hasEnabledKeyboardTap {
+                        TagCapsule(text: settings.t(.runningEventTapKeyboardBadge), color: .blue)
+                    }
                 }
 
                 Text(proc.executablePath)
@@ -261,6 +283,21 @@ struct RunningProcessesAuditView: View {
                     .padding(.top, 2)
                 }
 
+                if !proc.eventTaps.isEmpty {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(settings.t(.runningEventTapsSection) + " (\(proc.eventTaps.count))")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.blue)
+                        ForEach(proc.eventTaps) { tap in
+                            Text(eventTapSummary(tap))
+                                .font(.system(.caption2, design: .monospaced))
+                                .foregroundStyle(.secondary)
+                                .textSelection(.enabled)
+                        }
+                    }
+                    .padding(.top, 2)
+                }
+
                 if !proc.dyldInsertLibraries.isEmpty {
                     Text(settings.t(.runningDyldEnvDetected, proc.dyldInsertLibraries.joined(separator: ":")))
                         .font(.system(.caption, design: .monospaced))
@@ -280,6 +317,8 @@ struct RunningProcessesAuditView: View {
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
+
+                openFilesSection(proc)
             }
 
             Spacer()
@@ -294,6 +333,75 @@ struct RunningProcessesAuditView: View {
         }
         .padding(10)
         .background(.quaternary.opacity(0.25), in: RoundedRectangle(cornerRadius: 10))
+    }
+
+    /// Tek bir olay dinleyicisinin yerelleştirilmiş, tek satırlık bilgi özeti.
+    private func eventTapSummary(_ tap: EventTapInfo) -> String {
+        let mode: LKey = switch tap.mode {
+        case .listenOnly: .runningEventTapModeListenOnly
+        case .activeFilter: .runningEventTapModeActiveFilter
+        case .unknown: .runningEventTapModeUnknown
+        }
+        return [
+            "#\(tap.tapID)",
+            settings.t(tap.isEnabled ? .runningEventTapEnabled : .runningEventTapDisabled),
+            settings.t(mode),
+            tap.isSystemWide ? settings.t(.runningEventTapSystemWide) : settings.t(.runningEventTapTargetPid, Int(tap.targetPID)),
+            settings.t(tap.coversKeyboardEvents ? .runningEventTapKeyboard : .runningEventTapNoKeyboard),
+        ].joined(separator: " · ")
+    }
+
+    /// Açık dosyalar varsayılan olarak toplanmaz; kullanıcı istediğinde yalnızca bu süreç için okunur.
+    @ViewBuilder
+    private func openFilesSection(_ proc: RunningProcessItem) -> some View {
+        let result = openFilesByPID[proc.pid]
+
+        Button {
+            // Tek süreç okuması milisaniyenin altındadır; alt süreç başlatmaz ve izin istemi göstermez.
+            openFilesByPID[proc.pid] = result == nil ? SystemAudit.readOpenFiles(for: proc) : nil
+        } label: {
+            Label(
+                settings.t(result == nil ? .runningOpenFilesShow : .runningOpenFilesHide),
+                systemImage: result == nil ? "doc.text.magnifyingglass" : "chevron.up"
+            )
+        }
+        .buttonStyle(.link)
+        .controlSize(.small)
+        .padding(.top, 2)
+
+        switch result {
+        case .files(let listing) where listing.paths.isEmpty:
+            Text(settings.t(.runningOpenFilesNone))
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+        case .files(let listing):
+            VStack(alignment: .leading, spacing: 2) {
+                Text(settings.t(.runningOpenFilesSection) + " (\(listing.paths.count))")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.blue)
+                ForEach(listing.paths, id: \.self) { path in
+                    Text(OpenSafety.visibleName(path))
+                        .font(.system(.caption2, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                }
+                if listing.isTruncated {
+                    Text(settings.t(.runningOpenFilesTruncated, listing.paths.count))
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                }
+            }
+        case .unreadable(.permissionDenied, _):
+            Text(settings.t(.runningOpenFilesDenied))
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+        case .unreadable:
+            Text(settings.t(.runningOpenFilesUnreadable))
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+        case nil:
+            EmptyView()
+        }
     }
 }
 

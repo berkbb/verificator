@@ -154,6 +154,8 @@ struct ContentView: View {
                     .allowsHitTesting(false)
                 }
             }
+            // Yeni Verificator sürümü (açılıştaki sessiz denetim ya da menüdeki denetim; kardeş uygulamalardaki bant).
+            .safeAreaInset(edge: .top, spacing: 0) { UpdateBanner(model: model, settings: settings) }
         }
         .navigationSplitViewStyle(.balanced)
         .navigationTitle(windowTitle)

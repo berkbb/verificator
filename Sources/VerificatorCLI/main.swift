@@ -21,7 +21,8 @@ private func printUsage() {
       --batch                 Scan every .app, .dmg, .pkg, and .mpkg item inside <path>
       --diff <old> <new>      Compare two bundles, binaries, or saved .json audit reports
       --persistence           Audit LaunchAgents, LaunchDaemons, and PrivilegedHelperTools
-      --running               Audit active macOS processes, DYLD_INSERT_LIBRARIES, and kernel sockets
+      --running               Audit active macOS processes, DYLD_INSERT_LIBRARIES, kernel sockets, and event taps
+      --open-files            With --running: also list each process's open files (first 512 unique paths per process)
       --posture               Audit host macOS security posture (SIP, SSV, Gatekeeper, FileVault, SMART, orphan pkg receipts)
       --expected-checksum <v> Verify target SHA-256/SHA-512 against hex string, checksum line, or SHA256SUMS file
       --redact                Mask home directories, personal paths, and usernames in output
@@ -177,6 +178,7 @@ var selectedLang = "en"
 var targetPath: String?
 var expectedChecksumArg: String?
 var redactOutput = false
+var includeOpenFiles = false
 private var mode: CLIMode = .singleOrBatch
 
 var index = 0
@@ -199,6 +201,8 @@ while index < args.count {
         mode = .persistence
     case "--running":
         mode = .runningProcesses
+    case CLIUsageRules.openFilesFlag:
+        includeOpenFiles = true
     case "--posture":
         mode = .posture
     case "--diff":
@@ -255,6 +259,12 @@ while index < args.count {
         }
     }
     index += 1
+}
+
+let isRunningMode = if case .runningProcesses = mode { true } else { false }
+if let usageError = CLIUsageRules.openFilesUsageError(openFilesRequested: includeOpenFiles, isRunningMode: isRunningMode) {
+    writeStderr(usageError)
+    exit(2)
 }
 
 options.policyLanguages = [selectedLang, "en"]
@@ -326,29 +336,42 @@ case .persistence:
 
 case .runningProcesses:
     let emitJSON = outputJSON
-    let summary = SystemAudit.auditRunningProcesses(options: options) { current, total, procName in
+    let rawSummary = SystemAudit.auditRunningProcesses(options: options, includeOpenFiles: includeOpenFiles) { current, total, procName in
         if !emitJSON {
             writeStderr("[\(current)/\(total)] \(procName)...")
         }
     }
+    // Açık dosya yolları kişisel klasör ve dosya adları taşır; metin düzeyi redaksiyondan önce `maskPath` uygulanır.
+    let summary = activeMasker.map { rawSummary.redactingOpenFiles(using: $0) } ?? rawSummary
     if outputJSON {
         let data = try summary.jsonData(prettyPrinted: true)
         print(redactTextIfNeeded(String(decoding: data, as: UTF8.self), masker: activeMasker))
     } else {
-        print("Running Processes: total=\(summary.totalCount) clean=\(summary.cleanCount) warning=\(summary.warningCount) tampered=\(summary.tamperedCount) dyldEnv=\(summary.dyldEnvCount) sockets=\(summary.processesWithSocketsCount) listening=\(summary.listeningSocketsCount) uniqueBinaries=\(summary.uniqueBinariesCount)")
+        print("Running Processes: total=\(summary.totalCount) clean=\(summary.cleanCount) warning=\(summary.warningCount) tampered=\(summary.tamperedCount) dyldEnv=\(summary.dyldEnvCount) sockets=\(summary.processesWithSocketsCount) listening=\(summary.listeningSocketsCount) keyboardTaps=\(summary.eventTapsAvailable ? "\(summary.keyboardTapProcessCount)" : "unavailable") uniqueBinaries=\(summary.uniqueBinariesCount)")
         for proc in summary.items {
             let q = proc.isQuarantined ? " [QUARANTINED]" : ""
             let dyld = proc.dyldInsertLibraries.isEmpty ? "" : " [DYLD_INSERT=\(proc.dyldInsertLibraries.joined(separator: ":"))]"
             let dynMismatch = proc.dynamicSignatureMismatch ? " [DYNAMIC_SIG_MISMATCH]" : ""
             let mapped = proc.unsignedMappedLibraries.isEmpty ? "" : " [UNSIGNED_LIBS=\(proc.unsignedMappedLibraries.count)]"
             let socks = proc.networkSockets.isEmpty ? "" : " [SOCKETS=\(proc.networkSockets.prefix(3).map(\.endpointSummary).joined(separator: "; "))\(proc.networkSockets.count > 3 ? " +\(proc.networkSockets.count - 3)" : "")]"
+            let taps = proc.eventTaps.isEmpty ? "" : " [EVENT_TAPS=\(proc.eventTaps.count)\(proc.hasEnabledKeyboardTap ? " KEYBOARD" : "")]"
+            let files = if let listing = proc.openFiles {
+                " [OPEN_FILES=\(listing.paths.count)\(listing.isTruncated ? "+ TRUNCATED" : "")]"
+            } else if let failure = proc.openFilesFailure {
+                " [OPEN_FILES=unreadable:\(failure.rawValue)]"
+            } else {
+                ""
+            }
             let parent = if let pName = proc.parentName, let pPid = proc.parentPid {
                 " <- \(pName)(\(pPid))"
             } else {
                 ""
             }
-            let line = "  [\(proc.verdict.rawValue.uppercased())]\(q)\(dyld)\(dynMismatch)\(mapped)\(socks) PID \(proc.pid)\(parent) \(OpenSafety.visibleName(proc.name)) (\(proc.teamIdentifier)) - \(OpenSafety.visibleName(proc.executablePath))"
+            let line = "  [\(proc.verdict.rawValue.uppercased())]\(q)\(dyld)\(dynMismatch)\(mapped)\(socks)\(taps)\(files) PID \(proc.pid)\(parent) \(OpenSafety.visibleName(proc.name)) (\(proc.teamIdentifier)) - \(OpenSafety.visibleName(proc.executablePath))"
             print(redactTextIfNeeded(line, masker: activeMasker))
+            for path in proc.openFiles?.paths ?? [] {
+                print(redactTextIfNeeded("      \(OpenSafety.visibleName(path))", masker: activeMasker))
+            }
         }
     }
     if summary.tamperedCount > 0 { exit(1) }
