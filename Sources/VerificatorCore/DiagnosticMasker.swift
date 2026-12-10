@@ -55,6 +55,12 @@ public struct DiagnosticMasker: Sendable {
         return "‹item-\(hash)›.\(ext)"
     }
 
+    /// Komut satırı parola ya da belirteç taşıyabilir; hiçbir parçası korunmaz.
+    public func maskCommandLine(_ command: String) -> String {
+        guard !command.isEmpty else { return command }
+        return "‹command-\(shortDigest(for: command))›"
+    }
+
     /// Masks user home paths and personal subdirectories while preserving `/Applications/*.app/...` and system hierarchies.
     public func maskPath(_ path: String) -> String {
         guard !path.isEmpty, path != "-" else { return path }

@@ -375,10 +375,22 @@ struct KernelExtensionIntegrationTests {
 
         let launchdItems = extended.items.filter { $0.scope == .userAgent }
         #expect(launchdItems.count == 3)
+        // Bulgu kimlikleri her turda yeniden üretilir; karşılaştırma kimlik dışındaki alanlarla yapılır.
+        func signature(_ findings: [ForensicFinding]) -> [String] {
+            findings.map { "\($0.severity.rawValue)|\($0.titleKey.rawValue)|\($0.descKey.rawValue)|\($0.detailSuffix)" }
+        }
         for original in baseline.items {
             let counterpart = try #require(launchdItems.first { $0.id == original.id })
-            #expect(counterpart == original)
+            #expect(counterpart.verdict == original.verdict)
+            #expect(signature(counterpart.findings) == signature(original.findings))
+            #expect(counterpart.executableExists == original.executableExists)
+            #expect(counterpart.teamIdentifier == original.teamIdentifier)
+            #expect(counterpart.authorities == original.authorities)
+            #expect(counterpart.hasOfficialAppleChain == original.hasOfficialAppleChain)
+            #expect(counterpart.isQuarantined == original.isQuarantined)
+            #expect(counterpart.informationalReason == nil)
         }
+        #expect(Set(baseline.items.map(\.verdict)) == [.clean, .warning, .tampered])
         #expect(extended.totalCount == 6)
         #expect(extended.missingExecutableCount == baseline.missingExecutableCount)
         #expect(extended.informationalCount == 2)

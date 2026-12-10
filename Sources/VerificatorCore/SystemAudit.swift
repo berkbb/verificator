@@ -9,6 +9,14 @@ public enum PersistenceScope: String, Sendable, Equatable, Codable, CaseIterable
     case privilegedHelper
     case kernelExtension
     case systemExtension
+    case cronJob
+    case periodicScript
+    case shellConfig
+    case authorizationPlugin
+    case directoryServicesPlugin
+    case dockTilePlugin
+    case spotlightImporter
+    case browserExtension
 
     public var labelKey: LKey {
         switch self {
@@ -18,6 +26,27 @@ public enum PersistenceScope: String, Sendable, Equatable, Codable, CaseIterable
         case .privilegedHelper: return .persistenceScopePrivilegedHelper
         case .kernelExtension: return .persistenceScopeKernelExtension
         case .systemExtension: return .persistenceScopeSystemExtension
+        case .cronJob: return .persistenceScopeCronJob
+        case .periodicScript: return .persistenceScopePeriodicScript
+        case .shellConfig: return .persistenceScopeShellConfig
+        case .authorizationPlugin: return .persistenceScopeAuthorizationPlugin
+        case .directoryServicesPlugin: return .persistenceScopeDirectoryServicesPlugin
+        case .dockTilePlugin: return .persistenceScopeDockTilePlugin
+        case .spotlightImporter: return .persistenceScopeSpotlightImporter
+        case .browserExtension: return .persistenceScopeBrowserExtension
+        }
+    }
+
+    init(_ kind: PersistenceLocationKind) {
+        switch kind {
+        case .cronJob: self = .cronJob
+        case .periodicScript: self = .periodicScript
+        case .shellConfig: self = .shellConfig
+        case .authorizationPlugin: self = .authorizationPlugin
+        case .directoryServicesPlugin: self = .directoryServicesPlugin
+        case .dockTilePlugin: self = .dockTilePlugin
+        case .spotlightImporter: self = .spotlightImporter
+        case .browserExtension: self = .browserExtension
         }
     }
 }
@@ -27,13 +56,54 @@ public enum PersistenceInformationalReason: String, Sendable, Equatable, Codable
     case notActivated
     case stagedBundleMissing
     case noExecutable
+    case inactiveMechanism
+    case notSignable
 
     public var labelKey: LKey {
         switch self {
         case .notActivated: return .persistenceInfoNotActivated
         case .stagedBundleMissing: return .persistenceInfoStagedMissing
         case .noExecutable: return .persistenceInfoNoExecutable
+        case .inactiveMechanism: return .persistenceInfoInactiveMechanism
+        case .notSignable: return .persistenceInfoNotSignable
         }
+    }
+}
+
+/// launchd dışı bir başlangıç konumu öğesinin ek alanları; hükme girmez.
+public struct PersistenceLocationDetail: Sendable, Equatable, Codable {
+    /// Öğenin tanımlandığı yol (betik, paket, uzantı klasörü ya da crontab dosyası).
+    public let path: String
+    public let hostPath: String?
+    public let identifier: String?
+    public let version: String?
+    /// Cron komut satırı; gizli bilgi taşıyabilir, maskeli çıktıda ve tanılama raporunda yer almaz.
+    public let command: String?
+    public let schedule: String?
+    public let user: String?
+    public let browser: PersistenceBrowser?
+    public let profile: String?
+
+    public init(
+        path: String,
+        hostPath: String? = nil,
+        identifier: String? = nil,
+        version: String? = nil,
+        command: String? = nil,
+        schedule: String? = nil,
+        user: String? = nil,
+        browser: PersistenceBrowser? = nil,
+        profile: String? = nil
+    ) {
+        self.path = path
+        self.hostPath = hostPath
+        self.identifier = identifier
+        self.version = version
+        self.command = command
+        self.schedule = schedule
+        self.user = user
+        self.browser = browser
+        self.profile = profile
     }
 }
 
@@ -63,6 +133,8 @@ public struct PersistenceAuditItem: Identifiable, Sendable, Equatable, Codable {
     public let informationalReason: PersistenceInformationalReason?
     /// Yalnızca sistem uzantısı öğelerinde dolu.
     public let systemExtensionState: SystemExtensionState?
+    /// Yalnızca launchd dışı başlangıç konumu öğelerinde dolu.
+    public let locationDetail: PersistenceLocationDetail?
 
     public var isInformational: Bool { informationalReason != nil }
 
@@ -85,7 +157,8 @@ public struct PersistenceAuditItem: Identifiable, Sendable, Equatable, Codable {
         verdict: IntegrityVerdict,
         findings: [ForensicFinding],
         informationalReason: PersistenceInformationalReason? = nil,
-        systemExtensionState: SystemExtensionState? = nil
+        systemExtensionState: SystemExtensionState? = nil,
+        locationDetail: PersistenceLocationDetail? = nil
     ) {
         self.id = id
         self.scope = scope
@@ -105,6 +178,7 @@ public struct PersistenceAuditItem: Identifiable, Sendable, Equatable, Codable {
         self.verdict = verdict
         self.findings = findings
         self.informationalReason = informationalReason
+        self.locationDetail = locationDetail
         self.systemExtensionState = systemExtensionState
     }
 }
@@ -121,6 +195,8 @@ public struct PersistenceAuditSummary: Sendable, Equatable, Codable {
     /// `nil` ise uzantı envanteri hiç toplanmamıştır; `ok` dışındaki durum "yok" değil "okunamadı" demektir.
     public let kernelExtensionOutcome: KernelInventoryOutcome?
     public let systemExtensionOutcome: KernelInventoryOutcome?
+    /// `nil` ise başlangıç konumları hiç taranmamıştır; `skipped` ve `unreadable` "öğe yok" demek değildir.
+    public let locationStatuses: [PersistenceLocationStatus]?
 
     public var informationalCount: Int {
         items.filter(\.isInformational).count
@@ -131,13 +207,15 @@ public struct PersistenceAuditSummary: Sendable, Equatable, Codable {
         items: [PersistenceAuditItem],
         wasCancelled: Bool = false,
         kernelExtensionOutcome: KernelInventoryOutcome? = nil,
-        systemExtensionOutcome: KernelInventoryOutcome? = nil
+        systemExtensionOutcome: KernelInventoryOutcome? = nil,
+        locationStatuses: [PersistenceLocationStatus]? = nil
     ) {
         self.scannedAt = scannedAt
         self.items = items
         self.wasCancelled = wasCancelled
         self.kernelExtensionOutcome = kernelExtensionOutcome
         self.systemExtensionOutcome = systemExtensionOutcome
+        self.locationStatuses = locationStatuses
         self.totalCount = items.count
         self.cleanCount = items.filter { $0.verdict == .clean && !$0.isInformational }.count
         self.warningCount = items.filter { $0.verdict == .warning }.count
@@ -149,6 +227,59 @@ public struct PersistenceAuditSummary: Sendable, Equatable, Codable {
         let encoder = JSONEncoder()
         encoder.outputFormatting = prettyPrinted ? [.prettyPrinted, .sortedKeys] : [.sortedKeys]
         return try encoder.encode(self)
+    }
+
+    /// Başlangıç konumu öğelerinin yollarını ve cron komut satırlarını maskeler; launchd ve uzantı öğeleri olduğu gibi kalır.
+    public func redacted(using masker: DiagnosticMasker) -> PersistenceAuditSummary {
+        PersistenceAuditSummary(
+            scannedAt: scannedAt,
+            items: items.map { $0.redactingLocationDetail(using: masker) },
+            wasCancelled: wasCancelled,
+            kernelExtensionOutcome: kernelExtensionOutcome,
+            systemExtensionOutcome: systemExtensionOutcome,
+            locationStatuses: locationStatuses?.map {
+                PersistenceLocationStatus(kind: $0.kind, path: masker.maskPath($0.path), state: $0.state, isTruncated: $0.isTruncated)
+            }
+        )
+    }
+}
+
+extension PersistenceAuditItem {
+    func redactingLocationDetail(using masker: DiagnosticMasker) -> PersistenceAuditItem {
+        guard let detail = locationDetail else { return self }
+        return PersistenceAuditItem(
+            id: id.replacingOccurrences(of: detail.path, with: masker.maskPath(detail.path)),
+            scope: scope,
+            // Program adı çıkarılamayan cron satırında etiket komutun kendisidir.
+            label: label == detail.command ? masker.maskCommandLine(label) : label,
+            plistPath: plistPath.map { masker.maskPath($0) },
+            programPath: programPath.map { masker.maskPath($0) },
+            executableExists: executableExists,
+            runAtLoad: runAtLoad,
+            isDisabled: isDisabled,
+            hasDyldInsertEnv: hasDyldInsertEnv,
+            dyldInsertValue: dyldInsertValue,
+            isMachO: isMachO,
+            teamIdentifier: teamIdentifier,
+            authorities: authorities,
+            hasOfficialAppleChain: hasOfficialAppleChain,
+            isQuarantined: isQuarantined,
+            verdict: verdict,
+            findings: findings,
+            informationalReason: informationalReason,
+            systemExtensionState: systemExtensionState,
+            locationDetail: PersistenceLocationDetail(
+                path: masker.maskPath(detail.path),
+                hostPath: detail.hostPath.map { masker.maskPath($0) },
+                identifier: detail.identifier,
+                version: detail.version,
+                command: detail.command.map { masker.maskCommandLine($0) },
+                schedule: detail.schedule,
+                user: detail.user.map { masker.maskUserName($0) },
+                browser: detail.browser,
+                profile: detail.profile.map { masker.maskComponent($0) }
+            )
+        )
     }
 }
 
@@ -410,6 +541,7 @@ public enum SystemAudit {
         options: ScanOptions = ScanOptions(),
         cancellation: ScanCancellationToken? = nil,
         kernelInventory: KernelExtensionInventorySnapshot? = nil,
+        locationScan: PersistenceLocationScan? = nil,
         onProgress: (@Sendable (_ index: Int, _ total: Int, _ label: String) -> Void)? = nil
     ) -> PersistenceAuditSummary {
         let fm = FileManager.default
@@ -418,7 +550,9 @@ public enum SystemAudit {
         let inventory = kernelInventory ?? (directories == nil ? KernelExtensionInventory.collect(cancellation: cancellation) : nil)
         let installedKexts = inventory?.installed.extensions ?? []
         let systemExtensionRecords = inventory?.systemExtensions.extensions ?? []
-        let extensionCount = installedKexts.count + systemExtensionRecords.count
+        let locations = locationScan ?? (directories == nil ? scanPersistenceLocations(cancellation: cancellation) : nil)
+        let locationItems = locations?.items ?? []
+        let extensionCount = installedKexts.count + systemExtensionRecords.count + locationItems.count
 
         var entries: [(scope: PersistenceScope, url: URL)] = []
         for (scope, dirURL) in dirs {
@@ -466,6 +600,12 @@ public enum SystemAudit {
             onProgress?(entries.count + installedKexts.count + idx + 1, totalSteps, record.identifier)
             items.append(auditSystemExtension(record, options: options, cancellation: cancellation, cache: &binaryCache))
         }
+        for (idx, location) in locationItems.enumerated() {
+            if cancellation?.isCancelled == true { break }
+            // Cron öğesinin adı komut satırı olabilir; ilerleme satırında yalnızca dosya adı gösterilir.
+            onProgress?(totalSteps - locationItems.count + idx + 1, totalSteps, URL(fileURLWithPath: location.path).lastPathComponent)
+            items.append(auditPersistenceLocation(location, options: options, cancellation: cancellation, cache: &binaryCache))
+        }
 
         let sorted = items.sorted { lhs, rhs in
             if verdictRank(lhs.verdict) != verdictRank(rhs.verdict) {
@@ -487,7 +627,64 @@ public enum SystemAudit {
             items: sorted,
             wasCancelled: cancellation?.isCancelled == true,
             kernelExtensionOutcome: inventory?.installed.outcome,
-            systemExtensionOutcome: inventory?.systemExtensions.outcome
+            systemExtensionOutcome: inventory?.systemExtensions.outcome,
+            locationStatuses: locations?.locations
+        )
+    }
+
+    // MARK: - Persistence (cron, shell configs, plugins, browser extensions)
+
+    /// Tarayıcı profil klasörleri yalnızca Tam Disk Erişimi zaten verilmişse okunur; erişim hiçbir zaman istenmez.
+    public static func scanPersistenceLocations(
+        roots: PersistenceLocationRoots = PersistenceLocationRoots(),
+        fullDiskAccessGranted: Bool = FullDiskAccess.isGranted,
+        cancellation: ScanCancellationToken? = nil
+    ) -> PersistenceLocationScan {
+        PersistenceLocations.scan(roots: roots, allowProtectedAppData: fullDiskAccessGranted, cancellation: cancellation)
+    }
+
+    private static func auditPersistenceLocation(
+        _ location: PersistenceLocationItem,
+        options: ScanOptions,
+        cancellation: ScanCancellationToken?,
+        cache: inout [String: BinaryForensicBaseline]
+    ) -> PersistenceAuditItem {
+        let isSignable: Bool
+        switch location.kind {
+        case .authorizationPlugin, .directoryServicesPlugin, .dockTilePlugin, .spotlightImporter:
+            isSignable = true
+        case .cronJob:
+            isSignable = location.programPath != nil
+        case .periodicScript, .shellConfig, .browserExtension:
+            isSignable = false
+        }
+        let presetReason: PersistenceInformationalReason? = !location.isActiveMechanism
+            ? .inactiveMechanism
+            : (isSignable ? nil : .notSignable)
+        return extensionItem(
+            id: "location:\(location.id)",
+            scope: PersistenceScope(location.kind),
+            label: location.name,
+            plistPath: nil,
+            bundlePath: location.path,
+            executablePath: location.programPath,
+            declaredTeamIdentifier: nil,
+            presetReason: presetReason,
+            systemExtensionState: nil,
+            locationDetail: PersistenceLocationDetail(
+                path: location.path,
+                hostPath: location.hostPath,
+                identifier: location.identifier,
+                version: location.version,
+                command: location.command,
+                schedule: location.schedule,
+                user: location.user,
+                browser: location.browser,
+                profile: location.profile
+            ),
+            options: options,
+            cancellation: cancellation,
+            cache: &cache
         )
     }
 
@@ -555,6 +752,7 @@ public enum SystemAudit {
         declaredTeamIdentifier: String?,
         presetReason: PersistenceInformationalReason?,
         systemExtensionState: SystemExtensionState?,
+        locationDetail: PersistenceLocationDetail? = nil,
         options: ScanOptions,
         cancellation: ScanCancellationToken?,
         cache: inout [String: BinaryForensicBaseline]
