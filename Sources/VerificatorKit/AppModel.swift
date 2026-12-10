@@ -1335,6 +1335,7 @@ public final class AppModel {
                 languageCode: settings.languageCode,
                 activeReport: report,
                 systemPosture: systemPosture,
+                persistenceSummary: persistenceSummary,
                 managedKeys: Array(settings.managedKeys).sorted(),
                 logLines: logLines,
                 extraSectionLines: extraLines

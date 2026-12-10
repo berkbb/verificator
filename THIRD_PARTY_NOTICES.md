@@ -17,3 +17,7 @@ Verificator does not bundle or link against any third-party proprietary or copyl
 ## Apple System Frameworks
 
 - **SwiftUI**, **AppKit**, **Foundation**, **FoundationModels**, **CryptoKit**, **Security**, **UniformTypeIdentifiers**, **Synchronization**, **os.log** — © Apple Inc. Used under the macOS SDK and Xcode license terms.
+
+## Objective-See Research References
+
+Verificator's system-audit additions were independently implemented in Swift and informed by the public behavior and formats documented by Objective-See projects: **KnockKnock** (persistence locations), **DumpBTM** (Background Task Management), **ReiKey** (event taps), **DylibHijackScanner** (load-path exposure), **KextViewr** (kernel/system extensions), and **TaskExplorer** (open process files). No Objective-See source code or compiled component is bundled in Verificator. Refer to the upstream repositories at <https://github.com/objective-see> for their own licenses and notices.

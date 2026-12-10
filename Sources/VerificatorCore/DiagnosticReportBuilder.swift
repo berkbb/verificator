@@ -9,6 +9,7 @@ public struct DiagnosticReportInput: Sendable {
     public let languageCode: String
     public let activeReport: BundleAuditReport?
     public let systemPosture: SystemSecurityPosture?
+    public let persistenceSummary: PersistenceAuditSummary?
     public let managedKeys: [String]
     public let logLines: [String]
     public let extraSectionLines: [String]
@@ -19,6 +20,7 @@ public struct DiagnosticReportInput: Sendable {
         languageCode: String = "en",
         activeReport: BundleAuditReport? = nil,
         systemPosture: SystemSecurityPosture? = nil,
+        persistenceSummary: PersistenceAuditSummary? = nil,
         managedKeys: [String] = [],
         logLines: [String] = [],
         extraSectionLines: [String] = []
@@ -28,6 +30,7 @@ public struct DiagnosticReportInput: Sendable {
         self.languageCode = languageCode
         self.activeReport = activeReport
         self.systemPosture = systemPosture
+        self.persistenceSummary = persistenceSummary
         self.managedKeys = managedKeys
         self.logLines = logLines
         self.extraSectionLines = extraSectionLines
@@ -93,6 +96,24 @@ public enum DiagnosticReportBuilder {
                     lines.append("  - \(OpenSafety.visibleName(kext.bundleIdentifier ?? "-")) \(OpenSafety.visibleName(kext.shortVersion ?? kext.version ?? "-")) `\(OpenSafety.visibleName(kext.bundlePath))`")
                 }
             }
+        }
+
+        // Yalnızca sayılar: ad, yol ve cron komut satırı bu rapora hiç girmez.
+        if let persistence = input.persistenceSummary {
+            lines.append("")
+            lines.append("## Persistence Audit (counts only)")
+            lines.append("- Items: \(persistence.totalCount) (clean \(persistence.cleanCount), warning \(persistence.warningCount), tampered \(persistence.tamperedCount), missing target \(persistence.missingExecutableCount), informational \(persistence.informationalCount))")
+            for scope in PersistenceScope.allCases {
+                let count = persistence.items.filter { $0.scope == scope }.count
+                if count > 0 { lines.append("  - \(scope.rawValue): \(count)") }
+            }
+            if let statuses = persistence.locationStatuses {
+                let count: (PersistenceLocationState) -> Int = { state in statuses.filter { $0.state == state }.count }
+                lines.append("- Startup Locations: scanned \(count(.scanned)), missing \(count(.missing)), unreadable \(count(.unreadable)), skipped \(count(.skipped)), truncated \(statuses.filter(\.isTruncated).count)")
+            } else {
+                lines.append("- Startup Locations: not collected")
+            }
+            lines.append("- Login Items Database: \(persistence.btmOutcome?.rawValue ?? "not-collected")")
         }
 
         if let rawReport = input.activeReport {

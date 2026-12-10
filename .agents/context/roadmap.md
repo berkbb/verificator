@@ -1,5 +1,11 @@
 # SOTA Roadmap & Enhancement Checklist
 
+## Completed Milestones (v1.5.0 Development Wave — 2026-12-10)
+
+- [x] **Objective-See System Audit Coverage (LuLu excluded):** informational Quartz event-tap ownership and opt-in open files; kext/system-extension inventory; KnockKnock persistence locations; macOS BTM/Login Items; main-executable dylib load-path exposure; and App Store receipt shape.
+- [x] **Zero-False-Positive Integration:** all new system and load-path observations are backward-compatible, localized trilingually, redactable, represented in JSON/CLI/Markdown, and never mutate deterministic integrity verdicts.
+- [x] **Update UX Alignment:** first-launch consent, main-window update banner, Advanced Settings tab, strict asset-name checks, and never-overwrite verified downloads.
+
 ## Completed Milestones (v1.1.0)
 
 - [x] **4-Layer Zero False-Positive Forensic Engine (`ForensicScanner`)**:

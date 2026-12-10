@@ -328,11 +328,13 @@ case let .diff(baselinePath, secondPath):
 
 case .persistence:
     let emitJSON = outputJSON
-    let summary = SystemAudit.auditPersistence(options: options) { current, total, label in
+    let rawSummary = SystemAudit.auditPersistence(options: options) { current, total, label in
         if !emitJSON {
             writeStderr("[\(current)/\(total)] \(label)...")
         }
     }
+    // Cron komut satırları gizli bilgi taşıyabilir; metin düzeyi redaksiyondan önce alan düzeyinde maskelenir.
+    let summary = activeMasker.map { rawSummary.redacted(using: $0) } ?? rawSummary
     if outputJSON {
         let data = try summary.jsonData(prettyPrinted: true)
         print(redactTextIfNeeded(String(decoding: data, as: UTF8.self), masker: activeMasker))
@@ -341,16 +343,39 @@ case .persistence:
             guard let outcome else { return "not-collected" }
             return outcome.status == .ok ? "ok" : "unreadable:\(outcome.failure?.rawValue ?? outcome.status.rawValue)"
         }
-        print("Persistence Summary: total=\(summary.totalCount) clean=\(summary.cleanCount) warning=\(summary.warningCount) tampered=\(summary.tamperedCount) missing=\(summary.missingExecutableCount) informational=\(summary.informationalCount) kexts=\(outcomeText(summary.kernelExtensionOutcome)) systemExtensions=\(outcomeText(summary.systemExtensionOutcome))")
+        print("Persistence Summary: total=\(summary.totalCount) clean=\(summary.cleanCount) warning=\(summary.warningCount) tampered=\(summary.tamperedCount) missing=\(summary.missingExecutableCount) informational=\(summary.informationalCount) kexts=\(outcomeText(summary.kernelExtensionOutcome)) systemExtensions=\(outcomeText(summary.systemExtensionOutcome)) btm=\(summary.btmOutcome?.rawValue ?? "not-collected")")
+        if let statuses = summary.locationStatuses {
+            let count: (PersistenceLocationState) -> Int = { state in statuses.filter { $0.state == state }.count }
+            print("Startup Locations: scanned=\(count(.scanned)) missing=\(count(.missing)) unreadable=\(count(.unreadable)) skipped=\(count(.skipped)) truncated=\(statuses.filter(\.isTruncated).count)")
+            for status in statuses where status.state == .unreadable || status.state == .skipped || status.isTruncated {
+                let note = status.isTruncated ? "truncated" : status.state.rawValue
+                print(redactTextIfNeeded("  [\(note)] [\(strings.string(PersistenceScope(status.kind).labelKey, language: selectedLang))] \(OpenSafety.visibleName(status.path))", masker: activeMasker))
+            }
+        } else {
+            print("Startup Locations: not-collected")
+        }
         for item in summary.items {
             let scopeName = strings.string(item.scope.labelKey, language: selectedLang)
             let q = item.isQuarantined ? " [QUARANTINED]" : ""
             let missing = item.executableExists || item.isInformational ? "" : " [MISSING TARGET]"
             let dyld = item.hasDyldInsertEnv ? " [DYLD_INSERT]" : ""
             let state = item.systemExtensionState.map { " [\(strings.string($0.labelKey, language: selectedLang))]" } ?? ""
+            let btm = item.btmDetail.map { detail in
+                let identity = [detail.developerName, detail.teamIdentifier, detail.identifier]
+                    .compactMap { $0 }
+                    .map(OpenSafety.visibleName)
+                return " [BTM=\(detail.enabled ? "enabled" : "disabled"),\(detail.allowed ? "allowed" : "blocked")\(detail.managed ? ",managed" : "")\(detail.legacy ? ",legacy" : "")\(identity.isEmpty ? "" : " | " + identity.joined(separator: " | "))]"
+            } ?? ""
             let status = item.informationalReason.map { "INFO: \(strings.string($0.labelKey, language: selectedLang))" } ?? item.verdict.rawValue.uppercased()
-            let line = "  [\(status)]\(q)\(missing)\(dyld) [\(scopeName)]\(state) \(OpenSafety.visibleName(item.label)) -> \(item.programPath.map(OpenSafety.visibleName) ?? "-") (\(item.teamIdentifier))"
+            let line = "  [\(status)]\(q)\(missing)\(dyld) [\(scopeName)]\(state)\(btm) \(OpenSafety.visibleName(item.label)) -> \(item.programPath.map(OpenSafety.visibleName) ?? "-") (\(item.teamIdentifier))"
             print(redactTextIfNeeded(line, masker: activeMasker))
+            if let detail = item.locationDetail {
+                let parts = [
+                    detail.browser?.rawValue, detail.profile, detail.identifier, detail.version, detail.user, detail.schedule, detail.command,
+                ].compactMap { $0 }.map(OpenSafety.visibleName)
+                let extra = parts.isEmpty ? "" : " | " + parts.joined(separator: " | ")
+                print(redactTextIfNeeded("      \(OpenSafety.visibleName(detail.path))\(extra)", masker: activeMasker))
+            }
         }
     }
     if summary.tamperedCount > 0 { exit(1) }

@@ -100,7 +100,7 @@ Verificator/
 
 ```bash
 swift build                      # quick development build
-swift test                       # unit, 1:1 localization parity, and 0% FP forensic calibration tests
+swift test                       # 200 tests: unit, 1:1 localization parity, and 0% FP forensic calibration
 ./Scripts/build_app.sh           # build/Verificator.app
 ./Scripts/package.sh             # tests + arm64 .app + dist/Verificator-<version>.dmg, .dmg.sig, .dmg.relsig, SHA256SUMS.txt
 ```

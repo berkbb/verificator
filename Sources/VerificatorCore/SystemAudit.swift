@@ -17,6 +17,7 @@ public enum PersistenceScope: String, Sendable, Equatable, Codable, CaseIterable
     case dockTilePlugin
     case spotlightImporter
     case browserExtension
+    case backgroundTask
 
     public var labelKey: LKey {
         switch self {
@@ -34,10 +35,11 @@ public enum PersistenceScope: String, Sendable, Equatable, Codable, CaseIterable
         case .dockTilePlugin: return .persistenceScopeDockTilePlugin
         case .spotlightImporter: return .persistenceScopeSpotlightImporter
         case .browserExtension: return .persistenceScopeBrowserExtension
+        case .backgroundTask: return .persistenceScopeBackgroundTask
         }
     }
 
-    init(_ kind: PersistenceLocationKind) {
+    public init(_ kind: PersistenceLocationKind) {
         switch kind {
         case .cronJob: self = .cronJob
         case .periodicScript: self = .periodicScript
@@ -107,6 +109,44 @@ public struct PersistenceLocationDetail: Sendable, Equatable, Codable {
     }
 }
 
+public struct PersistenceBTMDetail: Sendable, Equatable, Codable {
+    public let kind: BTMItemKind
+    public let enabled: Bool
+    public let allowed: Bool
+    public let legacy: Bool
+    public let managed: Bool
+    public let identifier: String?
+    public let developerName: String?
+    public let teamIdentifier: String?
+
+    public init(_ item: BTMItem) {
+        kind = item.type.kind
+        enabled = item.disposition.contains(.enabled)
+        allowed = item.disposition.contains(.allowed)
+        legacy = item.type.modifiers.contains(.legacy) || item.flags.contains(.legacy)
+        managed = item.type.modifiers.contains(.managed) || item.flags.contains(.managed) || item.flags.contains(.profileAdded)
+        identifier = item.identifier
+        developerName = item.developerName
+        teamIdentifier = item.teamIdentifier
+    }
+}
+
+public enum PersistenceBTMOutcome: String, Sendable, Equatable, Codable {
+    case ok
+    case databaseNotFound
+    case accessDenied
+    case unsupportedFormat
+
+    public init(_ result: BTMReadResult) {
+        switch result {
+        case .ok: self = .ok
+        case .databaseNotFound: self = .databaseNotFound
+        case .accessDenied: self = .accessDenied
+        case .unsupportedFormat: self = .unsupportedFormat
+        }
+    }
+}
+
 extension SystemExtensionState {
     var isActivated: Bool { rawValue.hasPrefix("activated_") }
 }
@@ -135,6 +175,8 @@ public struct PersistenceAuditItem: Identifiable, Sendable, Equatable, Codable {
     public let systemExtensionState: SystemExtensionState?
     /// Yalnızca launchd dışı başlangıç konumu öğelerinde dolu.
     public let locationDetail: PersistenceLocationDetail?
+    /// BTM kaydıyla eşleşen öğenin kullanıcıya gösterilen kayıt durumu.
+    public let btmDetail: PersistenceBTMDetail?
 
     public var isInformational: Bool { informationalReason != nil }
 
@@ -158,7 +200,8 @@ public struct PersistenceAuditItem: Identifiable, Sendable, Equatable, Codable {
         findings: [ForensicFinding],
         informationalReason: PersistenceInformationalReason? = nil,
         systemExtensionState: SystemExtensionState? = nil,
-        locationDetail: PersistenceLocationDetail? = nil
+        locationDetail: PersistenceLocationDetail? = nil,
+        btmDetail: PersistenceBTMDetail? = nil
     ) {
         self.id = id
         self.scope = scope
@@ -180,6 +223,7 @@ public struct PersistenceAuditItem: Identifiable, Sendable, Equatable, Codable {
         self.informationalReason = informationalReason
         self.locationDetail = locationDetail
         self.systemExtensionState = systemExtensionState
+        self.btmDetail = btmDetail
     }
 }
 
@@ -197,6 +241,8 @@ public struct PersistenceAuditSummary: Sendable, Equatable, Codable {
     public let systemExtensionOutcome: KernelInventoryOutcome?
     /// `nil` ise başlangıç konumları hiç taranmamıştır; `skipped` ve `unreadable` "öğe yok" demek değildir.
     public let locationStatuses: [PersistenceLocationStatus]?
+    /// `nil` ise BTM veritabanı hiç toplanmamıştır.
+    public let btmOutcome: PersistenceBTMOutcome?
 
     public var informationalCount: Int {
         items.filter(\.isInformational).count
@@ -208,7 +254,8 @@ public struct PersistenceAuditSummary: Sendable, Equatable, Codable {
         wasCancelled: Bool = false,
         kernelExtensionOutcome: KernelInventoryOutcome? = nil,
         systemExtensionOutcome: KernelInventoryOutcome? = nil,
-        locationStatuses: [PersistenceLocationStatus]? = nil
+        locationStatuses: [PersistenceLocationStatus]? = nil,
+        btmOutcome: PersistenceBTMOutcome? = nil
     ) {
         self.scannedAt = scannedAt
         self.items = items
@@ -216,6 +263,7 @@ public struct PersistenceAuditSummary: Sendable, Equatable, Codable {
         self.kernelExtensionOutcome = kernelExtensionOutcome
         self.systemExtensionOutcome = systemExtensionOutcome
         self.locationStatuses = locationStatuses
+        self.btmOutcome = btmOutcome
         self.totalCount = items.count
         self.cleanCount = items.filter { $0.verdict == .clean && !$0.isInformational }.count
         self.warningCount = items.filter { $0.verdict == .warning }.count
@@ -239,19 +287,20 @@ public struct PersistenceAuditSummary: Sendable, Equatable, Codable {
             systemExtensionOutcome: systemExtensionOutcome,
             locationStatuses: locationStatuses?.map {
                 PersistenceLocationStatus(kind: $0.kind, path: masker.maskPath($0.path), state: $0.state, isTruncated: $0.isTruncated)
-            }
+            },
+            btmOutcome: btmOutcome
         )
     }
 }
 
 extension PersistenceAuditItem {
     func redactingLocationDetail(using masker: DiagnosticMasker) -> PersistenceAuditItem {
-        guard let detail = locationDetail else { return self }
+        let detail = locationDetail
         return PersistenceAuditItem(
-            id: id.replacingOccurrences(of: detail.path, with: masker.maskPath(detail.path)),
+            id: detail.map { id.replacingOccurrences(of: $0.path, with: masker.maskPath($0.path)) } ?? id,
             scope: scope,
             // Program adı çıkarılamayan cron satırında etiket komutun kendisidir.
-            label: label == detail.command ? masker.maskCommandLine(label) : label,
+            label: detail?.command == label ? masker.maskCommandLine(label) : label,
             plistPath: plistPath.map { masker.maskPath($0) },
             programPath: programPath.map { masker.maskPath($0) },
             executableExists: executableExists,
@@ -268,17 +317,46 @@ extension PersistenceAuditItem {
             findings: findings,
             informationalReason: informationalReason,
             systemExtensionState: systemExtensionState,
-            locationDetail: PersistenceLocationDetail(
-                path: masker.maskPath(detail.path),
-                hostPath: detail.hostPath.map { masker.maskPath($0) },
-                identifier: detail.identifier,
-                version: detail.version,
-                command: detail.command.map { masker.maskCommandLine($0) },
-                schedule: detail.schedule,
-                user: detail.user.map { masker.maskUserName($0) },
-                browser: detail.browser,
-                profile: detail.profile.map { masker.maskComponent($0) }
-            )
+            locationDetail: detail.map {
+                PersistenceLocationDetail(
+                    path: masker.maskPath($0.path),
+                    hostPath: $0.hostPath.map { masker.maskPath($0) },
+                    identifier: $0.identifier,
+                    version: $0.version,
+                    command: $0.command.map { masker.maskCommandLine($0) },
+                    schedule: $0.schedule,
+                    user: $0.user.map { masker.maskUserName($0) },
+                    browser: $0.browser,
+                    profile: $0.profile.map { masker.maskComponent($0) }
+                )
+            },
+            btmDetail: btmDetail
+        )
+    }
+
+    func withBTMDetail(_ detail: PersistenceBTMDetail) -> PersistenceAuditItem {
+        PersistenceAuditItem(
+            id: id,
+            scope: scope,
+            label: label,
+            plistPath: plistPath,
+            programPath: programPath,
+            executableExists: executableExists,
+            runAtLoad: runAtLoad,
+            isDisabled: isDisabled,
+            hasDyldInsertEnv: hasDyldInsertEnv,
+            dyldInsertValue: dyldInsertValue,
+            isMachO: isMachO,
+            teamIdentifier: teamIdentifier,
+            authorities: authorities,
+            hasOfficialAppleChain: hasOfficialAppleChain,
+            isQuarantined: isQuarantined,
+            verdict: verdict,
+            findings: findings,
+            informationalReason: informationalReason,
+            systemExtensionState: systemExtensionState,
+            locationDetail: locationDetail,
+            btmDetail: detail
         )
     }
 }
@@ -542,6 +620,7 @@ public enum SystemAudit {
         cancellation: ScanCancellationToken? = nil,
         kernelInventory: KernelExtensionInventorySnapshot? = nil,
         locationScan: PersistenceLocationScan? = nil,
+        btmResult: BTMReadResult? = nil,
         onProgress: (@Sendable (_ index: Int, _ total: Int, _ label: String) -> Void)? = nil
     ) -> PersistenceAuditSummary {
         let fm = FileManager.default
@@ -552,7 +631,14 @@ public enum SystemAudit {
         let systemExtensionRecords = inventory?.systemExtensions.extensions ?? []
         let locations = locationScan ?? (directories == nil ? scanPersistenceLocations(cancellation: cancellation) : nil)
         let locationItems = locations?.items ?? []
-        let extensionCount = installedKexts.count + systemExtensionRecords.count + locationItems.count
+        let backgroundTasks = btmResult ?? (directories == nil ? BackgroundTaskManagement.read() : nil)
+        let btmItems: [BTMItem]
+        if case .ok(let database) = backgroundTasks {
+            btmItems = database.items.filter { $0.type.kind != .app && $0.type.kind != .developer }
+        } else {
+            btmItems = []
+        }
+        let extensionCount = installedKexts.count + systemExtensionRecords.count + locationItems.count + btmItems.count
 
         var entries: [(scope: PersistenceScope, url: URL)] = []
         for (scope, dirURL) in dirs {
@@ -603,8 +689,27 @@ public enum SystemAudit {
         for (idx, location) in locationItems.enumerated() {
             if cancellation?.isCancelled == true { break }
             // Cron öğesinin adı komut satırı olabilir; ilerleme satırında yalnızca dosya adı gösterilir.
-            onProgress?(totalSteps - locationItems.count + idx + 1, totalSteps, URL(fileURLWithPath: location.path).lastPathComponent)
+            onProgress?(entries.count + installedKexts.count + systemExtensionRecords.count + idx + 1, totalSteps, URL(fileURLWithPath: location.path).lastPathComponent)
             items.append(auditPersistenceLocation(location, options: options, cancellation: cancellation, cache: &binaryCache))
+        }
+        for (idx, record) in btmItems.enumerated() {
+            if cancellation?.isCancelled == true { break }
+            onProgress?(entries.count + installedKexts.count + systemExtensionRecords.count + locationItems.count + idx + 1, totalSteps, record.name ?? record.identifier ?? "BTM")
+            let detail = PersistenceBTMDetail(record)
+            let normalizedFile = record.filePath.flatMap { URL(fileURLWithPath: $0).standardizedFileURL.path }
+            let normalizedExecutable = record.executablePath.flatMap { URL(fileURLWithPath: $0).standardizedFileURL.path }
+            if let existingIndex = items.firstIndex(where: { item in
+                let plistMatch = normalizedFile != nil && item.plistPath.map { URL(fileURLWithPath: $0).standardizedFileURL.path } == normalizedFile
+                let programMatch = normalizedExecutable != nil && item.programPath.map { URL(fileURLWithPath: $0).standardizedFileURL.path } == normalizedExecutable
+                let launchdIdentifierMatch = item.plistPath != nil && record.identifier.map { identifier in
+                    identifier == item.label || identifier.hasSuffix(".\(item.label)")
+                } == true
+                return plistMatch || programMatch || launchdIdentifierMatch
+            }) {
+                items[existingIndex] = items[existingIndex].withBTMDetail(detail)
+            } else {
+                items.append(auditBackgroundTask(record, options: options, cancellation: cancellation, cache: &binaryCache))
+            }
         }
 
         let sorted = items.sorted { lhs, rhs in
@@ -628,7 +733,8 @@ public enum SystemAudit {
             wasCancelled: cancellation?.isCancelled == true,
             kernelExtensionOutcome: inventory?.installed.outcome,
             systemExtensionOutcome: inventory?.systemExtensions.outcome,
-            locationStatuses: locations?.locations
+            locationStatuses: locations?.locations,
+            btmOutcome: backgroundTasks.map(PersistenceBTMOutcome.init)
         )
     }
 
@@ -686,6 +792,35 @@ public enum SystemAudit {
             cancellation: cancellation,
             cache: &cache
         )
+    }
+
+    private static func auditBackgroundTask(
+        _ record: BTMItem,
+        options: ScanOptions,
+        cancellation: ScanCancellationToken?,
+        cache: inout [String: BinaryForensicBaseline]
+    ) -> PersistenceAuditItem {
+        let filePath = record.filePath
+        let executablePath = record.executablePath
+            ?? filePath.flatMap { path in
+                let url = URL(fileURLWithPath: path, isDirectory: true)
+                return path.lowercased().hasSuffix(".app") ? Bundle(url: url)?.executableURL?.path : nil
+            }
+        let item = extensionItem(
+            id: "btm:\(record.userIdentifier):\(record.identifier ?? record.uuid?.uuidString ?? record.generation.description)",
+            scope: .backgroundTask,
+            label: record.name ?? record.identifier ?? URL(fileURLWithPath: filePath ?? executablePath ?? "unknown").lastPathComponent,
+            plistPath: filePath?.lowercased().hasSuffix(".plist") == true ? filePath : nil,
+            bundlePath: filePath,
+            executablePath: executablePath,
+            declaredTeamIdentifier: record.teamIdentifier,
+            presetReason: executablePath == nil ? .notSignable : nil,
+            systemExtensionState: nil,
+            options: options,
+            cancellation: cancellation,
+            cache: &cache
+        )
+        return item.withBTMDetail(PersistenceBTMDetail(record))
     }
 
     // MARK: - Persistence (kernel extensions & system extensions)
@@ -782,7 +917,8 @@ public enum SystemAudit {
             verdict: baseline?.verdict ?? .clean,
             findings: baseline?.findings ?? [],
             informationalReason: reason,
-            systemExtensionState: systemExtensionState
+            systemExtensionState: systemExtensionState,
+            locationDetail: locationDetail
         )
     }
 

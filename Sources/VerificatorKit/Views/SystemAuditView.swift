@@ -28,6 +28,7 @@ private enum PersistenceFilter: String, CaseIterable, Identifiable {
     case issues
     case missing
     case extensions
+    case otherLocations
 
     var id: String { rawValue }
 
@@ -37,6 +38,7 @@ private enum PersistenceFilter: String, CaseIterable, Identifiable {
         case .issues: return .persistenceFilterIssues
         case .missing: return .persistenceFilterMissing
         case .extensions: return .persistenceFilterExtensions
+        case .otherLocations: return .persistenceFilterOtherLocations
         }
     }
 }
@@ -554,6 +556,29 @@ struct PersistenceAuditView: View {
                 .padding(.bottom, 8)
             }
 
+            // Taranmayan ya da okunamayan konum "öğe yok" gibi görünmemelidir.
+            ForEach(locationNotices(in: summary), id: \.self) { notice in
+                HStack {
+                    Text(notice)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                }
+                .padding(.horizontal, 16)
+                .padding(.bottom, 8)
+            }
+
+            if let outcome = summary.btmOutcome, outcome != .ok {
+                HStack {
+                    Text(settings.t(btmOutcomeLabel(outcome)))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                }
+                .padding(.horizontal, 16)
+                .padding(.bottom, 8)
+            }
+
             Divider()
 
             if !model.isFullDiskAccessGranted {
@@ -580,6 +605,37 @@ struct PersistenceAuditView: View {
         return keys
     }
 
+    private func btmOutcomeLabel(_ outcome: PersistenceBTMOutcome) -> LKey {
+        switch outcome {
+        case .ok: .persistenceBTMEnabled
+        case .databaseNotFound: .persistenceBTMNotFound
+        case .accessDenied: .persistenceBTMAccessDenied
+        case .unsupportedFormat: .persistenceBTMUnsupported
+        }
+    }
+
+    private func locationNotices(in summary: PersistenceAuditSummary) -> [String] {
+        guard let statuses = summary.locationStatuses else { return [] }
+        let counts: [(LKey, Int)] = [
+            (.persistenceLocationsSkipped, statuses.filter { $0.state == .skipped }.count),
+            (.persistenceLocationsUnreadable, statuses.filter { $0.state == .unreadable }.count),
+            (.persistenceLocationsTruncated, statuses.filter(\.isTruncated).count),
+        ]
+        return counts.filter { $0.1 > 0 }.map { settings.t($0.0, $0.1) }
+    }
+
+    private func locationDetailLines(_ detail: PersistenceLocationDetail, programPath: String?) -> [String] {
+        var lines: [String] = []
+        if detail.path != programPath { lines.append(OpenSafety.visibleName(detail.path)) }
+        if let hostPath = detail.hostPath { lines.append(OpenSafety.visibleName(hostPath)) }
+        let facts = [detail.browser?.rawValue.capitalized, detail.profile, detail.identifier, detail.version, detail.user, detail.schedule]
+            .compactMap { $0 }
+            .map(OpenSafety.visibleName)
+        if !facts.isEmpty { lines.append(facts.joined(separator: " · ")) }
+        if let command = detail.command { lines.append(OpenSafety.visibleName(command)) }
+        return lines
+    }
+
     private func filteredItems(from summary: PersistenceAuditSummary) -> [PersistenceAuditItem] {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         return summary.items.filter { item in
@@ -592,6 +648,8 @@ struct PersistenceAuditView: View {
                 if item.executableExists || item.isInformational { return false }
             case .extensions:
                 if item.scope != .kernelExtension && item.scope != .systemExtension { return false }
+            case .otherLocations:
+                if item.locationDetail == nil && item.scope != .backgroundTask { return false }
             }
 
             if query.isEmpty { return true }
@@ -599,6 +657,8 @@ struct PersistenceAuditView: View {
                 || (item.programPath?.localizedCaseInsensitiveContains(query) ?? false)
                 || (item.plistPath?.localizedCaseInsensitiveContains(query) ?? false)
                 || item.teamIdentifier.localizedCaseInsensitiveContains(query)
+                || (item.locationDetail?.path.localizedCaseInsensitiveContains(query) ?? false)
+                || (item.locationDetail?.identifier?.localizedCaseInsensitiveContains(query) ?? false)
         }
     }
 
@@ -623,6 +683,12 @@ struct PersistenceAuditView: View {
 
                     if let state = item.systemExtensionState {
                         TagCapsule(text: settings.t(state.labelKey), color: .secondary)
+                    }
+                    if let detail = item.btmDetail {
+                        TagCapsule(text: settings.t(detail.enabled ? .persistenceBTMEnabled : .persistenceBTMDisabled), color: .secondary)
+                        TagCapsule(text: settings.t(detail.allowed ? .persistenceBTMAllowed : .persistenceBTMBlocked), color: .secondary)
+                        if detail.legacy { TagCapsule(text: settings.t(.persistenceBTMLegacy), color: .secondary) }
+                        if detail.managed { TagCapsule(text: settings.t(.persistenceBTMManaged), color: .secondary) }
                     }
 
                     if item.teamIdentifier != "not set" {
@@ -661,7 +727,7 @@ struct PersistenceAuditView: View {
                             .foregroundStyle(.orange)
                             .textSelection(.enabled)
                     } else {
-                        Text(programPath)
+                        Text(OpenSafety.visibleName(programPath))
                             .font(.system(.caption, design: .monospaced))
                             .foregroundStyle(.secondary)
                             .textSelection(.enabled)
@@ -676,6 +742,27 @@ struct PersistenceAuditView: View {
                     Text(settings.t(.runningDyldEnvDetected, dyld))
                         .font(.system(.caption, design: .monospaced))
                         .foregroundStyle(.red)
+                }
+
+                if let detail = item.btmDetail {
+                    let identity = [detail.developerName, detail.teamIdentifier, detail.identifier]
+                        .compactMap { $0 }
+                        .map(OpenSafety.visibleName)
+                    if !identity.isEmpty {
+                        Text(identity.joined(separator: " · "))
+                            .font(.system(.caption2, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                            .textSelection(.enabled)
+                    }
+                }
+
+                if let detail = item.locationDetail {
+                    ForEach(locationDetailLines(detail, programPath: item.programPath), id: \.self) { line in
+                        Text(line)
+                            .font(.system(.caption2, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                            .textSelection(.enabled)
+                    }
                 }
 
                 if !item.authorities.isEmpty {

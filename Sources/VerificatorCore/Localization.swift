@@ -342,4 +342,12 @@ public enum LKey: String, CaseIterable, Sendable, Codable {
     case persistenceScopeKernelExtension, persistenceScopeSystemExtension
     case persistenceInfoNotActivated, persistenceInfoStagedMissing, persistenceInfoNoExecutable
     case persistenceFilterExtensions
+    case persistenceScopeCronJob, persistenceScopePeriodicScript, persistenceScopeShellConfig, persistenceScopeAuthorizationPlugin
+    case persistenceScopeDirectoryServicesPlugin, persistenceScopeDockTilePlugin, persistenceScopeSpotlightImporter, persistenceScopeBrowserExtension
+    case persistenceScopeBackgroundTask
+    case persistenceInfoInactiveMechanism, persistenceInfoNotSignable, persistenceFilterOtherLocations
+    case persistenceLocationsSkipped, persistenceLocationsUnreadable, persistenceLocationsTruncated
+    case persistenceBTMAccessDenied, persistenceBTMNotFound, persistenceBTMUnsupported
+    case persistenceBTMEnabled, persistenceBTMDisabled, persistenceBTMAllowed, persistenceBTMBlocked
+    case persistenceBTMLegacy, persistenceBTMManaged
 }

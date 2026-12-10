@@ -5,6 +5,18 @@ This file follows the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) f
 
 ## [Unreleased]
 
+## [1.5.0] — 2026-12-10
+
+### Added
+
+- **Expanded system forensics:** Running Processes now carries Quartz event taps and optional per-process open files; persistence audits cover kexts, system extensions, cron/periodic jobs, shell startup files, plug-ins, browser extensions, and macOS Login Items. All additions are informational and do not change integrity verdicts.
+- **Bundle load-path and receipt analysis:** Main Mach-O audits report weak-missing and `@rpath` load-path exposures plus Mac App Store receipt presence and PKCS#7 shape in UI, CLI, JSON, Markdown and redacted exports.
+- **Update experience parity:** Added the first-launch update-consent question, main-window update banner, renamed the engine-less Settings tab to **Advanced**, and hardened verified downloads so names are strict and existing files are never overwritten.
+
+### Changed
+
+- Persistence JSON/Markdown/CLI output now distinguishes unavailable or skipped sources from empty collections, including Full Disk Access-gated browser profiles and the Background Task Management database.
+
 ## [1.4.0] — 2026-12-02
 
 ### Changed
