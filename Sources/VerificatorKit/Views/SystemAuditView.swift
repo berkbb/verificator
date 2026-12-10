@@ -27,6 +27,7 @@ private enum PersistenceFilter: String, CaseIterable, Identifiable {
     case all
     case issues
     case missing
+    case extensions
 
     var id: String { rawValue }
 
@@ -35,6 +36,7 @@ private enum PersistenceFilter: String, CaseIterable, Identifiable {
         case .all: return .filterAll
         case .issues: return .persistenceFilterIssues
         case .missing: return .persistenceFilterMissing
+        case .extensions: return .persistenceFilterExtensions
         }
     }
 }
@@ -540,6 +542,18 @@ struct PersistenceAuditView: View {
             .padding(.horizontal, 16)
             .padding(.bottom, 8)
 
+            // Okunamayan uzantı kaynağı "uzantı yok" gibi görünmemelidir.
+            ForEach(unreadableExtensionSources(in: summary), id: \.self) { key in
+                HStack {
+                    Text(settings.t(key))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                }
+                .padding(.horizontal, 16)
+                .padding(.bottom, 8)
+            }
+
             Divider()
 
             if !model.isFullDiskAccessGranted {
@@ -559,6 +573,13 @@ struct PersistenceAuditView: View {
         }
     }
 
+    private func unreadableExtensionSources(in summary: PersistenceAuditSummary) -> [LKey] {
+        var keys: [LKey] = []
+        if let outcome = summary.kernelExtensionOutcome, outcome.status != .ok { keys.append(.postureExtInstalledUnreadable) }
+        if let outcome = summary.systemExtensionOutcome, outcome.status != .ok { keys.append(.postureExtSystemUnreadable) }
+        return keys
+    }
+
     private func filteredItems(from summary: PersistenceAuditSummary) -> [PersistenceAuditItem] {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         return summary.items.filter { item in
@@ -568,7 +589,9 @@ struct PersistenceAuditView: View {
             case .issues:
                 if item.verdict == .clean { return false }
             case .missing:
-                if item.executableExists { return false }
+                if item.executableExists || item.isInformational { return false }
+            case .extensions:
+                if item.scope != .kernelExtension && item.scope != .systemExtension { return false }
             }
 
             if query.isEmpty { return true }
@@ -581,7 +604,15 @@ struct PersistenceAuditView: View {
 
     private func persistenceCard(_ item: PersistenceAuditItem) -> some View {
         HStack(alignment: .top, spacing: 12) {
-            VerdictBadgeIcon(verdict: item.verdict)
+            if item.isInformational {
+                // İmzası incelenmemiş öğe hüküm simgesi taşımaz.
+                Image(systemName: "info.circle.fill")
+                    .font(.title3)
+                    .foregroundStyle(.secondary)
+                    .padding(.top, 2)
+            } else {
+                VerdictBadgeIcon(verdict: item.verdict)
+            }
 
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 8) {
@@ -589,6 +620,10 @@ struct PersistenceAuditView: View {
                         .font(.subheadline.bold())
 
                     TagCapsule(text: settings.t(item.scope.labelKey), color: .blue)
+
+                    if let state = item.systemExtensionState {
+                        TagCapsule(text: settings.t(state.labelKey), color: .secondary)
+                    }
 
                     if item.teamIdentifier != "not set" {
                         Text(item.teamIdentifier)
@@ -609,7 +644,17 @@ struct PersistenceAuditView: View {
                     }
                 }
 
-                if let programPath = item.programPath {
+                if let reason = item.informationalReason {
+                    Text(settings.t(reason.labelKey))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    if let programPath = item.programPath {
+                        Text(OpenSafety.visibleName(programPath))
+                            .font(.system(.caption, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                            .textSelection(.enabled)
+                    }
+                } else if let programPath = item.programPath {
                     if !item.executableExists {
                         Text(settings.t(.persistenceExecutableMissing, programPath))
                             .font(.system(.caption, design: .monospaced))
@@ -857,6 +902,20 @@ struct SystemPostureAuditView: View {
                         icon: "shippingbox.fill",
                         tint: posture.orphanedReceipts.isEmpty ? .green : .orange
                     )
+                    if let inventory = posture.kernelExtensionInventory {
+                        postureCard(
+                            title: settings.t(.postureCardKernelExtensions),
+                            stateText: settings.t(.entitlementRiskInfo),
+                            detail: extensionCountLines(for: inventory).joined(separator: "\n"),
+                            icon: "puzzlepiece.extension.fill",
+                            tint: .secondary,
+                            detailLineLimit: 6
+                        )
+                    }
+                }
+
+                if let inventory = posture.kernelExtensionInventory {
+                    extensionInventoryBox(inventory)
                 }
 
                 GroupBox(
@@ -924,6 +983,121 @@ struct SystemPostureAuditView: View {
         }
     }
 
+    /// Üç sayım satırı; okunamayan kaynak sıfır yerine "okunamadı" olarak yazılır.
+    private func extensionCountLines(for inventory: KernelExtensionInventorySnapshot) -> [String] {
+        let unreadable = settings.t(.postureExtUnreadableShort)
+        return [
+            settings.t(
+                .postureExtInstalledLine,
+                inventory.installed.outcome.status == .ok ? "\(inventory.installed.extensions.count)" : unreadable
+            ),
+            settings.t(
+                .postureExtLoadedLine,
+                inventory.loaded.outcome.status == .ok
+                    ? settings.t(.postureExtLoadedOfTotal, inventory.loaded.extensions.count, inventory.loaded.totalLoadedCount)
+                    : unreadable
+            ),
+            settings.t(
+                .postureExtSystemLine,
+                inventory.systemExtensions.outcome.status == .ok ? "\(inventory.systemExtensions.extensions.count)" : unreadable
+            ),
+        ]
+    }
+
+    private func extensionInventoryBox(_ inventory: KernelExtensionInventorySnapshot) -> some View {
+        GroupBox(
+            label: Label(settings.t(.postureCardKernelExtensions), systemImage: "puzzlepiece.extension").font(.headline)
+        ) {
+            VStack(alignment: .leading, spacing: 10) {
+                Text(settings.t(.postureExtensionsNote))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                ForEach(extensionCountLines(for: inventory), id: \.self) { line in
+                    Text(line)
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+
+                Text(settings.t(.postureExtSystemSection))
+                    .font(.subheadline.bold())
+                if inventory.systemExtensions.outcome.status != .ok {
+                    Text(settings.t(.postureExtSystemUnreadable))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else if inventory.systemExtensions.extensions.isEmpty {
+                    Text(settings.t(.postureExtNone))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(inventory.systemExtensions.extensions) { record in
+                        VStack(alignment: .leading, spacing: 3) {
+                            HStack(spacing: 8) {
+                                Text(OpenSafety.visibleName(record.displayName ?? record.identifier))
+                                    .font(.subheadline.bold())
+                                    .textSelection(.enabled)
+                                TagCapsule(text: settings.t(record.state.labelKey), color: .secondary)
+                                ForEach(Array(record.categories.enumerated()), id: \.offset) { _, category in
+                                    TagCapsule(text: settings.t(category.labelKey), color: .secondary)
+                                }
+                            }
+                            Text(
+                                [
+                                    OpenSafety.visibleName(record.identifier),
+                                    record.teamIdentifier.map(OpenSafety.visibleName),
+                                    Self.versionText(short: record.shortVersion, build: record.buildVersion),
+                                ].compactMap { $0 }.joined(separator: " · ")
+                            )
+                            .font(.system(.caption2, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                            .textSelection(.enabled)
+                        }
+                        .padding(10)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(.quaternary.opacity(0.25), in: RoundedRectangle(cornerRadius: 8))
+                    }
+                }
+
+                Text(settings.t(.postureExtKextSection))
+                    .font(.subheadline.bold())
+                if inventory.installed.outcome.status != .ok {
+                    Text(settings.t(.postureExtInstalledUnreadable))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else if inventory.installed.extensions.isEmpty {
+                    Text(settings.t(.postureExtNone))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(inventory.installed.extensions) { kext in
+                        Text(
+                            [
+                                OpenSafety.visibleName(kext.bundleIdentifier ?? URL(fileURLWithPath: kext.bundlePath).lastPathComponent),
+                                Self.versionText(short: kext.shortVersion, build: kext.version),
+                            ].compactMap { $0 }.joined(separator: " · ")
+                        )
+                        .font(.system(.caption2, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                        .padding(10)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(.quaternary.opacity(0.25), in: RoundedRectangle(cornerRadius: 8))
+                    }
+                }
+            }
+            .padding(.top, 6)
+        }
+    }
+
+    private static func versionText(short: String?, build: String?) -> String? {
+        switch (short, build) {
+        case let (short?, build?) where short != build: return OpenSafety.visibleName("\(short) (\(build))")
+        case let (short?, _): return OpenSafety.visibleName(short)
+        case let (nil, build?): return OpenSafety.visibleName(build)
+        case (nil, nil): return nil
+        }
+    }
+
     private func label(for state: PostureCheckState) -> String {
         switch state {
         case .enabled: return settings.t(.postureStateEnabled)
@@ -984,6 +1158,7 @@ struct SystemPostureAuditView: View {
         rawTooltip: String? = nil,
         icon: String,
         tint: Color,
+        detailLineLimit: Int = 3,
         actionTitle: String? = nil,
         action: (() -> Void)? = nil
     ) -> some View {
@@ -1004,7 +1179,7 @@ struct SystemPostureAuditView: View {
             Text(detail)
                 .font(.caption2)
                 .foregroundStyle(.secondary)
-                .lineLimit(3)
+                .lineLimit(detailLineLimit)
                 .fixedSize(horizontal: false, vertical: true)
             if let actionTitle, let action {
                 Button(actionTitle, action: action)

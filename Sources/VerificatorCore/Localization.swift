@@ -330,4 +330,16 @@ public enum LKey: String, CaseIterable, Sendable, Codable {
     case dylibHijackKindWeakMissing, dylibHijackKindRpathOrder
     case dylibHijackLoadPathLabel, dylibHijackPlantPathLabel, dylibHijackResolvedPathLabel
     case fieldAppStoreReceipt, appStoreReceiptWellFormed, appStoreReceiptMalformed, appStoreReceiptAbsent
+
+    // Çekirdek ve sistem uzantısı envanteri (yalnızca bilgi amaçlı)
+    case postureCardKernelExtensions, postureExtInstalledLine, postureExtLoadedLine, postureExtSystemLine
+    case postureExtLoadedOfTotal, postureExtUnreadableShort
+    case postureExtensionsNote, postureExtInstalledUnreadable, postureExtSystemUnreadable
+    case postureExtSystemSection, postureExtKextSection, postureExtNone
+    case sysextStateEnabled, sysextStateEnabling, sysextStateDisabled, sysextStateWaitingForUser
+    case sysextStateWaitingToUpgrade, sysextStateBeingRemoved, sysextStateUninstalled, sysextStateUnknown
+    case sysextCategoryDriver, sysextCategoryNetwork, sysextCategoryEndpointSecurity, sysextCategoryMedia, sysextCategoryUnknown
+    case persistenceScopeKernelExtension, persistenceScopeSystemExtension
+    case persistenceInfoNotActivated, persistenceInfoStagedMissing, persistenceInfoNoExecutable
+    case persistenceFilterExtensions
 }

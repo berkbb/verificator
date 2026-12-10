@@ -61,6 +61,8 @@ public struct SystemSecurityPosture: Sendable, Equatable, Codable {
     public let fullDiskAccessGranted: Bool
     public let orphanedReceipts: [OrphanedPackageReceipt]
     public let receiptsAuditedCount: Int
+    /// Çekirdek/sistem uzantısı envanteri; `nil` ise toplanmamıştır. Yalnızca bilgi amaçlıdır, hiçbir durumu etkilemez.
+    public let kernelExtensionInventory: KernelExtensionInventorySnapshot?
 
     public init(
         scannedAt: String,
@@ -83,7 +85,8 @@ public struct SystemSecurityPosture: Sendable, Equatable, Codable {
         smartDetail: String,
         fullDiskAccessGranted: Bool,
         orphanedReceipts: [OrphanedPackageReceipt],
-        receiptsAuditedCount: Int
+        receiptsAuditedCount: Int,
+        kernelExtensionInventory: KernelExtensionInventorySnapshot? = nil
     ) {
         self.scannedAt = scannedAt
         self.macOSVersion = macOSVersion
@@ -106,6 +109,7 @@ public struct SystemSecurityPosture: Sendable, Equatable, Codable {
         self.fullDiskAccessGranted = fullDiskAccessGranted
         self.orphanedReceipts = orphanedReceipts
         self.receiptsAuditedCount = receiptsAuditedCount
+        self.kernelExtensionInventory = kernelExtensionInventory
     }
 
     public func jsonData(prettyPrinted: Bool = true) throws -> Data {
@@ -137,7 +141,8 @@ public struct SystemSecurityPosture: Sendable, Equatable, Codable {
             smartDetail: smartDetail,
             fullDiskAccessGranted: granted,
             orphanedReceipts: orphanedReceipts,
-            receiptsAuditedCount: receiptsAuditedCount
+            receiptsAuditedCount: receiptsAuditedCount,
+            kernelExtensionInventory: kernelExtensionInventory
         )
     }
 
@@ -171,7 +176,84 @@ public struct SystemSecurityPosture: Sendable, Equatable, Codable {
                     missingPayloadSample: $0.missingPayloadSample.map { masker.maskPath($0) }
                 )
             },
-            receiptsAuditedCount: receiptsAuditedCount
+            receiptsAuditedCount: receiptsAuditedCount,
+            kernelExtensionInventory: kernelExtensionInventory?.redacted(using: masker)
+        )
+    }
+}
+
+extension SystemExtensionState {
+    public var labelKey: LKey {
+        switch self {
+        case .activatedEnabled: return .sysextStateEnabled
+        case .activatedEnabling: return .sysextStateEnabling
+        case .activatedDisabled: return .sysextStateDisabled
+        case .activatedWaitingForUser: return .sysextStateWaitingForUser
+        case .activatedWaitingToUpgrade, .activatedWaitingToUpgradeOnReboot, .terminatingForUpgradeViaDelegate:
+            return .sysextStateWaitingToUpgrade
+        case .terminatedWaitingToUninstallOnReboot, .terminatingForDisable, .terminatingForDisableButStillRunning,
+             .terminatingForUninstall, .terminatingForUninstallButStillRunning, .terminatingForUninstallViaDelegate:
+            return .sysextStateBeingRemoved
+        case .uninstalled: return .sysextStateUninstalled
+        case .unknown: return .sysextStateUnknown
+        }
+    }
+}
+
+extension SystemExtensionCategory {
+    public var labelKey: LKey {
+        switch self {
+        case .driverExtension: return .sysextCategoryDriver
+        case .networkExtension: return .sysextCategoryNetwork
+        case .endpointSecurity: return .sysextCategoryEndpointSecurity
+        case .mediaExtension: return .sysextCategoryMedia
+        case .unknown: return .sysextCategoryUnknown
+        }
+    }
+}
+
+extension KernelExtensionInventorySnapshot {
+    /// Tüm paket/dosya yollarını `maskPath` ile maskeler; kimlikler, sürümler ve durumlar olduğu gibi kalır.
+    public func redacted(using masker: DiagnosticMasker) -> KernelExtensionInventorySnapshot {
+        KernelExtensionInventorySnapshot(
+            installed: InstalledKernelExtensionInventory(
+                outcome: installed.outcome,
+                extensions: installed.extensions.map {
+                    InstalledKernelExtension(
+                        bundlePath: masker.maskPath($0.bundlePath),
+                        bundleIdentifier: $0.bundleIdentifier,
+                        version: $0.version,
+                        shortVersion: $0.shortVersion,
+                        executablePath: $0.executablePath.map { masker.maskPath($0) },
+                        infoPlistPath: $0.infoPlistPath.map { masker.maskPath($0) },
+                        infoPlistFailure: $0.infoPlistFailure,
+                        parentBundlePath: $0.parentBundlePath.map { masker.maskPath($0) }
+                    )
+                }
+            ),
+            loaded: loaded,
+            systemExtensions: SystemExtensionInventory(
+                outcome: systemExtensions.outcome,
+                extensions: systemExtensions.extensions.map {
+                    SystemExtensionRecord(
+                        identifier: $0.identifier,
+                        teamIdentifier: $0.teamIdentifier,
+                        shortVersion: $0.shortVersion,
+                        buildVersion: $0.buildVersion,
+                        state: $0.state,
+                        rawState: $0.rawState,
+                        categories: $0.categories,
+                        rawCategories: $0.rawCategories,
+                        originPath: $0.originPath.map { masker.maskPath($0) },
+                        containerAppPath: $0.containerAppPath.map { masker.maskPath($0) },
+                        stagedBundlePath: $0.stagedBundlePath.map { masker.maskPath($0) },
+                        uniqueID: $0.uniqueID,
+                        stagedCDHashes: $0.stagedCDHashes,
+                        displayName: $0.displayName
+                    )
+                },
+                developerModeEnabled: systemExtensions.developerModeEnabled
+            )
         )
     }
 }
@@ -182,6 +264,7 @@ public enum SystemSecurityPostureAuditor {
     public static func collect(
         includeOrphanReceipts: Bool = true,
         cancellation: ScanCancellationToken? = nil,
+        kernelInventory: KernelExtensionInventorySnapshot? = nil,
         onProgress: (@Sendable (_ current: Int, _ total: Int) -> Void)? = nil
     ) -> SystemSecurityPosture {
         let formatter = ISO8601DateFormatter()
@@ -223,6 +306,7 @@ public enum SystemSecurityPostureAuditor {
         let bootEncrypted = VolumeEncryptionInfo.parseDiskutilFileVault(diskRaw) ?? bootVolume?.isEncrypted
 
         let fdaGranted = FullDiskAccess.isGranted
+        let inventory = kernelInventory ?? KernelExtensionInventory.collect(cancellation: cancellation)
         onProgress?(6, totalSteps)
 
         let receiptResult: (orphans: [OrphanedPackageReceipt], count: Int)
@@ -258,7 +342,8 @@ public enum SystemSecurityPostureAuditor {
             smartDetail: smartDetail,
             fullDiskAccessGranted: fdaGranted,
             orphanedReceipts: receiptResult.orphans,
-            receiptsAuditedCount: receiptResult.count
+            receiptsAuditedCount: receiptResult.count,
+            kernelExtensionInventory: inventory
         )
     }
 

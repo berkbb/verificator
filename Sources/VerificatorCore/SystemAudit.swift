@@ -7,6 +7,8 @@ public enum PersistenceScope: String, Sendable, Equatable, Codable, CaseIterable
     case systemAgent
     case systemDaemon
     case privilegedHelper
+    case kernelExtension
+    case systemExtension
 
     public var labelKey: LKey {
         switch self {
@@ -14,8 +16,29 @@ public enum PersistenceScope: String, Sendable, Equatable, Codable, CaseIterable
         case .systemAgent: return .persistenceScopeSystemAgent
         case .systemDaemon: return .persistenceScopeSystemDaemon
         case .privilegedHelper: return .persistenceScopePrivilegedHelper
+        case .kernelExtension: return .persistenceScopeKernelExtension
+        case .systemExtension: return .persistenceScopeSystemExtension
         }
     }
+}
+
+/// Bir uzantı öğesinin imzasının neden incelenmediği; böyle öğeler hüküm taşımaz, yalnızca listelenir.
+public enum PersistenceInformationalReason: String, Sendable, Equatable, Codable {
+    case notActivated
+    case stagedBundleMissing
+    case noExecutable
+
+    public var labelKey: LKey {
+        switch self {
+        case .notActivated: return .persistenceInfoNotActivated
+        case .stagedBundleMissing: return .persistenceInfoStagedMissing
+        case .noExecutable: return .persistenceInfoNoExecutable
+        }
+    }
+}
+
+extension SystemExtensionState {
+    var isActivated: Bool { rawValue.hasPrefix("activated_") }
 }
 
 public struct PersistenceAuditItem: Identifiable, Sendable, Equatable, Codable {
@@ -36,6 +59,12 @@ public struct PersistenceAuditItem: Identifiable, Sendable, Equatable, Codable {
     public let isQuarantined: Bool
     public let verdict: IntegrityVerdict
     public let findings: [ForensicFinding]
+    /// `nil` değilse imza incelenmemiştir; `verdict` bir inceleme sonucu değildir ve sayımlara girmez.
+    public let informationalReason: PersistenceInformationalReason?
+    /// Yalnızca sistem uzantısı öğelerinde dolu.
+    public let systemExtensionState: SystemExtensionState?
+
+    public var isInformational: Bool { informationalReason != nil }
 
     public init(
         id: String,
@@ -54,7 +83,9 @@ public struct PersistenceAuditItem: Identifiable, Sendable, Equatable, Codable {
         hasOfficialAppleChain: Bool,
         isQuarantined: Bool,
         verdict: IntegrityVerdict,
-        findings: [ForensicFinding]
+        findings: [ForensicFinding],
+        informationalReason: PersistenceInformationalReason? = nil,
+        systemExtensionState: SystemExtensionState? = nil
     ) {
         self.id = id
         self.scope = scope
@@ -73,6 +104,8 @@ public struct PersistenceAuditItem: Identifiable, Sendable, Equatable, Codable {
         self.isQuarantined = isQuarantined
         self.verdict = verdict
         self.findings = findings
+        self.informationalReason = informationalReason
+        self.systemExtensionState = systemExtensionState
     }
 }
 
@@ -85,16 +118,31 @@ public struct PersistenceAuditSummary: Sendable, Equatable, Codable {
     public let missingExecutableCount: Int
     public let wasCancelled: Bool
     public let items: [PersistenceAuditItem]
+    /// `nil` ise uzantı envanteri hiç toplanmamıştır; `ok` dışındaki durum "yok" değil "okunamadı" demektir.
+    public let kernelExtensionOutcome: KernelInventoryOutcome?
+    public let systemExtensionOutcome: KernelInventoryOutcome?
 
-    public init(scannedAt: String, items: [PersistenceAuditItem], wasCancelled: Bool = false) {
+    public var informationalCount: Int {
+        items.filter(\.isInformational).count
+    }
+
+    public init(
+        scannedAt: String,
+        items: [PersistenceAuditItem],
+        wasCancelled: Bool = false,
+        kernelExtensionOutcome: KernelInventoryOutcome? = nil,
+        systemExtensionOutcome: KernelInventoryOutcome? = nil
+    ) {
         self.scannedAt = scannedAt
         self.items = items
         self.wasCancelled = wasCancelled
+        self.kernelExtensionOutcome = kernelExtensionOutcome
+        self.systemExtensionOutcome = systemExtensionOutcome
         self.totalCount = items.count
-        self.cleanCount = items.filter { $0.verdict == .clean }.count
+        self.cleanCount = items.filter { $0.verdict == .clean && !$0.isInformational }.count
         self.warningCount = items.filter { $0.verdict == .warning }.count
         self.tamperedCount = items.filter { $0.verdict == .tampered }.count
-        self.missingExecutableCount = items.filter { !$0.executableExists }.count
+        self.missingExecutableCount = items.filter { !$0.executableExists && !$0.isInformational }.count
     }
 
     public func jsonData(prettyPrinted: Bool = true) throws -> Data {
@@ -361,10 +409,16 @@ public enum SystemAudit {
         directories: [(scope: PersistenceScope, url: URL)]? = nil,
         options: ScanOptions = ScanOptions(),
         cancellation: ScanCancellationToken? = nil,
+        kernelInventory: KernelExtensionInventorySnapshot? = nil,
         onProgress: (@Sendable (_ index: Int, _ total: Int, _ label: String) -> Void)? = nil
     ) -> PersistenceAuditSummary {
         let fm = FileManager.default
         let dirs = directories ?? defaultPersistenceDirectories()
+        // Canlı envanter yalnızca gerçek sistem denetiminde okunur; özel dizin verilen çağrılar bu Mac'in uzantılarını görmez.
+        let inventory = kernelInventory ?? (directories == nil ? KernelExtensionInventory.collect(cancellation: cancellation) : nil)
+        let installedKexts = inventory?.installed.extensions ?? []
+        let systemExtensionRecords = inventory?.systemExtensions.extensions ?? []
+        let extensionCount = installedKexts.count + systemExtensionRecords.count
 
         var entries: [(scope: PersistenceScope, url: URL)] = []
         for (scope, dirURL) in dirs {
@@ -385,13 +439,14 @@ public enum SystemAudit {
         }
 
         var items: [PersistenceAuditItem] = []
-        items.reserveCapacity(entries.count)
+        items.reserveCapacity(entries.count + extensionCount)
         var binaryCache: [String: BinaryForensicBaseline] = [:]
+        let totalSteps = entries.count + extensionCount
 
         for (idx, entry) in entries.enumerated() {
             if cancellation?.isCancelled == true { break }
             let name = entry.url.lastPathComponent
-            onProgress?(idx + 1, entries.count, name)
+            onProgress?(idx + 1, totalSteps, name)
 
             if entry.scope == .privilegedHelper {
                 let item = auditPrivilegedHelper(at: entry.url, options: options, cancellation: cancellation, cache: &binaryCache)
@@ -401,9 +456,23 @@ public enum SystemAudit {
             }
         }
 
+        for (idx, kext) in installedKexts.enumerated() {
+            if cancellation?.isCancelled == true { break }
+            onProgress?(entries.count + idx + 1, totalSteps, URL(fileURLWithPath: kext.bundlePath).lastPathComponent)
+            items.append(auditInstalledKernelExtension(kext, options: options, cancellation: cancellation, cache: &binaryCache))
+        }
+        for (idx, record) in systemExtensionRecords.enumerated() {
+            if cancellation?.isCancelled == true { break }
+            onProgress?(entries.count + installedKexts.count + idx + 1, totalSteps, record.identifier)
+            items.append(auditSystemExtension(record, options: options, cancellation: cancellation, cache: &binaryCache))
+        }
+
         let sorted = items.sorted { lhs, rhs in
             if verdictRank(lhs.verdict) != verdictRank(rhs.verdict) {
                 return verdictRank(lhs.verdict) > verdictRank(rhs.verdict)
+            }
+            if lhs.isInformational != rhs.isInformational {
+                return !lhs.isInformational
             }
             if lhs.executableExists != rhs.executableExists {
                 return !lhs.executableExists
@@ -416,7 +485,106 @@ public enum SystemAudit {
         return PersistenceAuditSummary(
             scannedAt: formatter.string(from: Date()),
             items: sorted,
-            wasCancelled: cancellation?.isCancelled == true
+            wasCancelled: cancellation?.isCancelled == true,
+            kernelExtensionOutcome: inventory?.installed.outcome,
+            systemExtensionOutcome: inventory?.systemExtensions.outcome
+        )
+    }
+
+    // MARK: - Persistence (kernel extensions & system extensions)
+
+    private static func auditInstalledKernelExtension(
+        _ kext: InstalledKernelExtension,
+        options: ScanOptions,
+        cancellation: ScanCancellationToken?,
+        cache: inout [String: BinaryForensicBaseline]
+    ) -> PersistenceAuditItem {
+        extensionItem(
+            id: "kext:\(kext.bundlePath)",
+            scope: .kernelExtension,
+            label: kext.bundleIdentifier ?? URL(fileURLWithPath: kext.bundlePath).lastPathComponent,
+            plistPath: kext.infoPlistPath,
+            bundlePath: kext.bundlePath,
+            executablePath: kext.executablePath,
+            declaredTeamIdentifier: nil,
+            presetReason: nil,
+            systemExtensionState: nil,
+            options: options,
+            cancellation: cancellation,
+            cache: &cache
+        )
+    }
+
+    private static func auditSystemExtension(
+        _ record: SystemExtensionRecord,
+        options: ScanOptions,
+        cancellation: ScanCancellationToken?,
+        cache: inout [String: BinaryForensicBaseline]
+    ) -> PersistenceAuditItem {
+        let stagedExists = record.stagedBundlePath.map { FileManager.default.fileExists(atPath: $0) } ?? false
+        let presetReason: PersistenceInformationalReason? = !record.state.isActivated
+            ? .notActivated
+            : (stagedExists ? nil : .stagedBundleMissing)
+        let executablePath = stagedExists
+            ? record.stagedBundlePath.flatMap { Bundle(url: URL(fileURLWithPath: $0, isDirectory: true))?.executableURL?.path }
+            : nil
+        return extensionItem(
+            id: "sysext:\(record.id)",
+            scope: .systemExtension,
+            label: record.displayName ?? record.identifier,
+            plistPath: nil,
+            bundlePath: record.stagedBundlePath,
+            executablePath: executablePath,
+            declaredTeamIdentifier: record.teamIdentifier,
+            presetReason: presetReason,
+            systemExtensionState: record.state,
+            options: options,
+            cancellation: cancellation,
+            cache: &cache
+        )
+    }
+
+    /// Uzantının varlığı bulgu değildir: hüküm yalnızca çalıştırılabilirin mevcut imza incelemesinden gelir.
+    private static func extensionItem(
+        id: String,
+        scope: PersistenceScope,
+        label: String,
+        plistPath: String?,
+        bundlePath: String?,
+        executablePath: String?,
+        declaredTeamIdentifier: String?,
+        presetReason: PersistenceInformationalReason?,
+        systemExtensionState: SystemExtensionState?,
+        options: ScanOptions,
+        cancellation: ScanCancellationToken?,
+        cache: inout [String: BinaryForensicBaseline]
+    ) -> PersistenceAuditItem {
+        let executableExists = executablePath.map { FileManager.default.fileExists(atPath: $0) } ?? false
+        let reason = presetReason ?? (executableExists ? nil : .noExecutable)
+        var baseline: BinaryForensicBaseline?
+        if reason == nil, let executablePath {
+            baseline = inspectExecutableCached(atPath: executablePath, options: options, cancellation: cancellation, cache: &cache)
+        }
+        return PersistenceAuditItem(
+            id: id,
+            scope: scope,
+            label: label,
+            plistPath: plistPath,
+            programPath: executablePath ?? bundlePath,
+            executableExists: executableExists,
+            runAtLoad: false,
+            isDisabled: false,
+            hasDyldInsertEnv: false,
+            dyldInsertValue: nil,
+            isMachO: baseline?.isMachO ?? false,
+            teamIdentifier: baseline?.teamIdentifier ?? declaredTeamIdentifier ?? "not set",
+            authorities: baseline?.authorities ?? [],
+            hasOfficialAppleChain: baseline?.hasOfficialAppleChain ?? false,
+            isQuarantined: baseline?.isQuarantined ?? false,
+            verdict: baseline?.verdict ?? .clean,
+            findings: baseline?.findings ?? [],
+            informationalReason: reason,
+            systemExtensionState: systemExtensionState
         )
     }
 

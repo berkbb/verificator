@@ -337,13 +337,19 @@ case .persistence:
         let data = try summary.jsonData(prettyPrinted: true)
         print(redactTextIfNeeded(String(decoding: data, as: UTF8.self), masker: activeMasker))
     } else {
-        print("Persistence Summary: total=\(summary.totalCount) clean=\(summary.cleanCount) warning=\(summary.warningCount) tampered=\(summary.tamperedCount) missing=\(summary.missingExecutableCount)")
+        let outcomeText: (KernelInventoryOutcome?) -> String = { outcome in
+            guard let outcome else { return "not-collected" }
+            return outcome.status == .ok ? "ok" : "unreadable:\(outcome.failure?.rawValue ?? outcome.status.rawValue)"
+        }
+        print("Persistence Summary: total=\(summary.totalCount) clean=\(summary.cleanCount) warning=\(summary.warningCount) tampered=\(summary.tamperedCount) missing=\(summary.missingExecutableCount) informational=\(summary.informationalCount) kexts=\(outcomeText(summary.kernelExtensionOutcome)) systemExtensions=\(outcomeText(summary.systemExtensionOutcome))")
         for item in summary.items {
             let scopeName = strings.string(item.scope.labelKey, language: selectedLang)
             let q = item.isQuarantined ? " [QUARANTINED]" : ""
-            let missing = item.executableExists ? "" : " [MISSING TARGET]"
+            let missing = item.executableExists || item.isInformational ? "" : " [MISSING TARGET]"
             let dyld = item.hasDyldInsertEnv ? " [DYLD_INSERT]" : ""
-            let line = "  [\(item.verdict.rawValue.uppercased())]\(q)\(missing)\(dyld) [\(scopeName)] \(OpenSafety.visibleName(item.label)) -> \(item.programPath.map(OpenSafety.visibleName) ?? "-") (\(item.teamIdentifier))"
+            let state = item.systemExtensionState.map { " [\(strings.string($0.labelKey, language: selectedLang))]" } ?? ""
+            let status = item.informationalReason.map { "INFO: \(strings.string($0.labelKey, language: selectedLang))" } ?? item.verdict.rawValue.uppercased()
+            let line = "  [\(status)]\(q)\(missing)\(dyld) [\(scopeName)]\(state) \(OpenSafety.visibleName(item.label)) -> \(item.programPath.map(OpenSafety.visibleName) ?? "-") (\(item.teamIdentifier))"
             print(redactTextIfNeeded(line, masker: activeMasker))
         }
     }
@@ -413,6 +419,27 @@ case .posture:
         print("  Orphan Pkgs: \(posture.orphanedReceipts.count) (audited \(posture.receiptsAuditedCount))")
         for orphan in posture.orphanedReceipts {
             print("    - \(orphan.packageIdentifier) (\(orphan.version)) -> \(orphan.forgetCommand)")
+        }
+        if let inventory = posture.kernelExtensionInventory {
+            let unreadable: (KernelInventoryOutcome) -> String = { "unreadable (\($0.failure?.rawValue ?? $0.status.rawValue))" }
+            let installed = inventory.installed.outcome.status == .ok ? "\(inventory.installed.extensions.count)" : unreadable(inventory.installed.outcome)
+            let loaded = inventory.loaded.outcome.status == .ok
+                ? "\(inventory.loaded.extensions.count) non-Apple of \(inventory.loaded.totalLoadedCount) loaded"
+                : unreadable(inventory.loaded.outcome)
+            let sysexts = inventory.systemExtensions.outcome.status == .ok ? "\(inventory.systemExtensions.extensions.count)" : unreadable(inventory.systemExtensions.outcome)
+            print("  Kexts:       installed third-party=\(installed), loaded=\(loaded) (informational)")
+            for kext in inventory.installed.extensions {
+                print("    - \(OpenSafety.visibleName(kext.bundleIdentifier ?? "-")) (\(OpenSafety.visibleName(kext.shortVersion ?? kext.version ?? "-"))) \(OpenSafety.visibleName(kext.bundlePath))")
+            }
+            for kext in inventory.loaded.extensions {
+                print("    - [loaded] \(OpenSafety.visibleName(kext.bundleIdentifier)) (\(OpenSafety.visibleName(kext.version)))")
+            }
+            print("  System Exts: \(sysexts) (informational)")
+            for record in inventory.systemExtensions.extensions {
+                let state = strings.string(record.state.labelKey, language: selectedLang)
+                let categories = record.categories.map { strings.string($0.labelKey, language: selectedLang) }.joined(separator: ", ")
+                print("    - \(OpenSafety.visibleName(record.identifier)) (\(OpenSafety.visibleName(record.shortVersion ?? record.buildVersion ?? "-"))) [\(state)] [\(categories)] team=\(OpenSafety.visibleName(record.teamIdentifier ?? "-"))")
+            }
         }
     }
     exit(posture.sipStatus == .disabled || posture.smartHealthStatus == .failing ? 2 : 0)

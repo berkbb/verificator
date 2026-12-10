@@ -82,6 +82,17 @@ public enum DiagnosticReportBuilder {
             lines.append("- Startup Disk S.M.A.R.T.: \(posture.smartHealthStatus.rawValue) (\(posture.smartDetail))")
             lines.append("- Full Disk Access: \(posture.fullDiskAccessGranted ? "Granted" : "Not Granted")")
             lines.append("- Orphaned Package Receipts: \(posture.orphanedReceipts.count) (audited \(posture.receiptsAuditedCount))")
+            if let inventory = posture.kernelExtensionInventory {
+                let count: (KernelInventoryOutcome, Int) -> String = { $0.status == .ok ? "\($1)" : "unreadable" }
+                lines.append("- Kernel Extensions (informational): installed third-party \(count(inventory.installed.outcome, inventory.installed.extensions.count)), loaded non-Apple \(count(inventory.loaded.outcome, inventory.loaded.extensions.count)) of \(inventory.loaded.totalLoadedCount)")
+                lines.append("- System Extensions (informational): \(count(inventory.systemExtensions.outcome, inventory.systemExtensions.extensions.count))")
+                for record in inventory.systemExtensions.extensions {
+                    lines.append("  - \(OpenSafety.visibleName(record.identifier)) \(OpenSafety.visibleName(record.shortVersion ?? "-")) [\(record.state.rawValue)] team \(OpenSafety.visibleName(record.teamIdentifier ?? "-"))")
+                }
+                for kext in inventory.installed.extensions {
+                    lines.append("  - \(OpenSafety.visibleName(kext.bundleIdentifier ?? "-")) \(OpenSafety.visibleName(kext.shortVersion ?? kext.version ?? "-")) `\(OpenSafety.visibleName(kext.bundlePath))`")
+                }
+            }
         }
 
         if let rawReport = input.activeReport {
